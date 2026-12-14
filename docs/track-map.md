@@ -96,6 +96,8 @@ Where it does not (Lime Rock is a quarter turn off), your car settles it: when i
 
 Some drawings place the start line where iRacing does not start the lap. On COTA it lies about 5 % of a lap before iRacing's line, so every car appeared that far ahead. Where iRacing starts the lap is therefore measured once per layout: while you drive on track, RaceMate collects your car's compass heading (`YawNorth`) in 500 parts of the lap and finds the shift at which the drawing's direction of travel, turned by one common angle, lines up with it. North does not need to be known for this.
 
+The same lap checks the driving direction taken from the arrow in `start-finish.svg`. If the drawing fits your car's headings clearly better the other way around, or the SVG has no readable arrow, the measured direction replaces it, and car markers and the direction arrow follow it. It is stored per layout in the `[Direction]` section of `measured.ini`; **Measure again** forgets it together with the start. A lap start that was measured with the old direction is discarded and measured again.
+
 The result is used only when nearly the whole lap is covered, the headings agree with the drawing and no other shift fits nearly as well. A track that looks alike half a lap on, such as an oval, therefore keeps the drawn line. Until it is settled, which takes about one lap, the drawn line counts. It is stored per layout in `measured.ini` in the map cache, and nothing more is measured on that layout. **Map data › Start/finish** shows the shift; **Measure again** forgets it and measures on the next lap. The drawn start/finish marking stays where iRacing drew it.
 
 ## Corner labels
@@ -110,7 +112,7 @@ Start/finish and driving direction are extracted from the official SVG, with the
 
 Bridge layouts such as Suzuka receive a prepared centerline. A small gap with consistent endpoint directions can be closed for the position path while the original bridge gap remains in the drawing. Ambiguous branches and incompatible open paths are rejected.
 
-If start/finish cannot be resolved, RaceMate reports an error. If direction cannot be resolved, it can display the map without car markers. It does not guess a direction or silently replace the layout.
+If start/finish cannot be resolved, RaceMate reports an error. If direction cannot be resolved from the SVG, it displays the map without car markers until your car has driven about one lap and the direction is measured (see [Start/finish](#startfinish)). It does not guess a direction or silently replace the layout.
 
 The static map is cached per overlay and size; markers are blended into a copy for each refresh. The default 20 Hz rate also raises telemetry sampling to 20 Hz while needed. Lower the overlay rate if you prefer less frequent updates.
 

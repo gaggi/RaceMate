@@ -214,6 +214,7 @@ struct TableSettings {
     bool showPosition=true, showNumber=true, showGap=true, showDriver=true, showStatus=true, columnHeaders=false, classColors=true, brandLogo=true, brandName=true;
     bool gapSigns=false; // + / - before gaps (and intervals in the Standings); off by default: the row order already tells.
     int nameFormat=0;
+    bool teamStatus=false; // The status badge after the team name instead of the driver's, while the Team column shows.
     int gapDecimals=1; // Gaps, and in the Standings intervals: per layout, so a qualifying layout can show thousandths.
     bool best=false, last=false; // Off in the Relative, on in the Standings unless switched off.
     int rows=7; bool hidePit=false, lapColors=true, classPositions=true; // Relative.
@@ -580,6 +581,8 @@ int ColumnWidth(const Overlay& o,int id) {
     if(compact && id==CombinedRatingColumn && t.driverShortView[2]) return 50;
     return compact?Columns[id].compactWidth:Columns[id].width;
 }
+// Badges follow the team name when it asks for them and shows; then the driver's name carries none, so none shows twice.
+bool TeamBadge(const Overlay& o) { return o.table.teamStatus && ColumnVisible(o,TeamColumn); }
 std::vector<int> VisibleColumns(const Overlay& o) { std::vector<int> result; for(int id:o.table.columnOrder) if(ColumnVisible(o,id)) result.push_back(id); return result; }
 int FuelFinishLap() {
     const auto& f=app.frame; const double distance=app.fuelPlan.lapsToFinish;
@@ -776,6 +779,7 @@ void ReadTable(const wchar_t* section,int kind,TableSettings& t) {
     t.best=ReadBool(section,L"ShowBestLap",kind==StandingsKind); t.last=ReadBool(section,L"ShowLastLap",kind==StandingsKind);
     t.showDriver=ReadBool(section,L"ShowDriver",true);
     t.showStatus=ReadBool(section,L"ShowStatus",true);
+    t.teamStatus=ReadBool(section,L"ShowTeamStatus",false);
     t.nameFormat=std::clamp(ReadInt(section,L"DriverNameFormat",0),0,2);
     t.columnHeaders=ReadBool(section,L"ShowColumnHeaders",false);
     t.interval=ReadBool(section,L"ShowInterval",false);
@@ -1037,7 +1041,7 @@ void Save() {
             number(section,L"ShowBlackFlag",t.driverFlags[0]); number(section,L"ShowSlowdown",t.driverFlags[1]); number(section,L"ShowRequiredRepairs",t.driverFlags[2]);
             number(section,L"ShowPosition",t.showPosition); number(section,L"ShowNumber",t.showNumber); number(section,L"ShowGap",t.showGap);
             number(section,L"ShowBestLap",t.best); number(section,L"ShowLastLap",t.last);
-            number(section,L"ShowDriver",t.showDriver); number(section,L"ShowStatus",t.showStatus); number(section,L"DriverNameFormat",t.nameFormat);
+            number(section,L"ShowDriver",t.showDriver); number(section,L"ShowStatus",t.showStatus); number(section,L"ShowTeamStatus",t.teamStatus); number(section,L"DriverNameFormat",t.nameFormat);
             number(section,L"ShowColumnHeaders",t.columnHeaders); number(section,L"ShowGapSigns",t.gapSigns); number(section,L"SectorParts",t.sectorParts); number(section,L"TopSpeedSession",t.topSpeedSession);
             number(section,L"ShowInterval",t.interval); number(section,L"GapDecimals",t.gapDecimals);
             if(o.kind==RelativeKind) {
@@ -1579,7 +1583,7 @@ const CellRenderer CellRenderers[]={
         c.ink=(299*((col>>16)&255)+587*((col>>8)&255)+114*(col&255)>100000)?Ink::Panel:RGB(255,255,255); },
     +[](const Row& r,const Overlay& o,Cell& c) {
         c.text=DriverName(r,o.table); if(r.player) c.font=Bold;
-        if(o.table.showStatus) if(auto status=OverlayStatus(r,o.table); !status.empty()) SetBadge(c,std::move(status)); },
+        if(o.table.showStatus && !TeamBadge(o)) if(auto status=OverlayStatus(r,o.table); !status.empty()) SetBadge(c,std::move(status)); },
     +[](const Row& r,const Overlay& o,Cell& c) { c.text=Gap(r,o); if(o.kind==RelativeKind) { c.font=Bold; if(r.player) c.ink=Ink::Accent; } },
     +[](const Row& r,const Overlay& o,Cell& c) { c.text=Interval(r,o.table); c.ink=Ink::Muted; },
     +[](const Row& r,const Overlay&,Cell& c) { c.text=Lap(r.car.best); c.ink=r.car.best>0 && r.car.best<=ClassBest(r.driver.classId)+1e-4?Ink::Purple:Ink::Value; },
@@ -1634,7 +1638,9 @@ const CellRenderer CellRenderers[]={
         if(r.driver.ai) { c.box=Cell::Filled; c.boxColor=Ink::NeutralBadge; c.ink=RGB(255,255,255); c.font=SmallBold; return; }
         c.box=Cell::Filled; c.boxColor=r.driver.license.empty()?Ink::NeutralBadge:LicenseFill(r.driver); c.ink=RGB(255,255,255); c.font=SmallBold; },
     +[](const Row&,const Overlay&,Cell&) {}, // Sector cells are drawn individually in BuildScene.
-    +[](const Row& r,const Overlay&,Cell& c) { if(r.driver.team.empty()) { c.text=L"—"; c.ink=Ink::Muted; return; } c.text=Wide(r.driver.team); c.ink=Ink::Value; },
+    +[](const Row& r,const Overlay& o,Cell& c) {
+        if(r.driver.team.empty()) { c.text=L"—"; c.ink=Ink::Muted; } else { c.text=Wide(r.driver.team); c.ink=Ink::Value; }
+        if(TeamBadge(o)) if(auto status=OverlayStatus(r,o.table); !status.empty()) SetBadge(c,std::move(status)); },
     // Top speed in km/h, over the last lap or the session.
     +[](const Row& r,const Overlay& o,Cell& c) {
         const double speed=o.table.topSpeedSession?r.car.sessionTopSpeed:r.car.lapTopSpeed;
@@ -1645,7 +1651,7 @@ static_assert(std::size(CellRenderers)==ColumnCount);
 // The pace car's row has its name with a PACE badge and its distance; it has no number, position, rating or laps.
 void RenderCell(int id,const Row& r,const Overlay& o,Cell& c) {
     if(!r.driver.paceCar) { CellRenderers[id](r,o,c); return; }
-    if(id==DriverColumn) { c.text=L"Pace Car"; c.ink=Ink::Yellow; SetBadge(c,L"PACE"); }
+    if(id==DriverColumn || (id==TeamColumn && TeamBadge(o))) { c.text=L"Pace Car"; c.ink=Ink::Yellow; if(id==TeamColumn || !TeamBadge(o)) SetBadge(c,L"PACE"); }
     if(id==GapColumn) CellRenderers[id](r,o,c);
 }
 bool Editing(const Overlay& o); // Its own page is open in the visible main window.

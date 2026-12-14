@@ -111,7 +111,7 @@ Relative and Standings use the same set of columns. Each overlay has its own cho
 | Safety and iRating (RATING) | iRating in a badge colored like the license class. | Short view in thousands. |
 | iRating change (iR ±) | Estimated iRating gain or loss if the race ended in the current order. | – |
 | Car brand (CAR) | Manufacturer logo, name, or both; the first letter where no logo exists. | **Show logo**, **Show name**. |
-| Team name (TEAM) | The car's team in team events; iRacing repeats the driver's name in solo events. Off by default. | – |
+| Team name (TEAM) | The car's team in team events; iRacing repeats the driver's name in solo events. Off by default. | **Status badge after the team name** (off by default), with the same flags as Driver. While it shows, the badge moves from the driver's name to the team name, so you can switch Driver off and keep the badges. |
 | Tires | D for dry, W for wet, or the compound initial such as S/M/H for cars with several compounds. | – |
 | Laps since stop (STINT) | Laps since the last stop or the start, for example `L12`; `L-` until RaceMate has seen one. | – |
 | Pit stops (STOPS) | Stops observed in this race; `?` when RaceMate joined late and may have missed some. | – |
@@ -135,7 +135,7 @@ PIT > TOW > BLACK/DQ > REPAIR > SLOW > OUT > AI
 
 **Pace car.** While the pace car is out on the circuit, the Relative lists it as **Pace Car** with a yellow **PACE** badge and its distance, without a position, number or other values. In the pits it is not shown; the Standings never list it.
 
-**OUT** lasts from an observed pit exit until the next line crossing. Towing is taken from the SDK for your car and inferred for others from a direct return to the stall. The badge and its black flag, slowdown and repair indicators are switched in the expanded **Driver** column row. An inferred status is limited by what RaceMate has actually observed.
+**OUT** lasts from an observed pit exit until the next line crossing. Towing is taken from the SDK for your car and inferred for others from a direct return to the stall. The badge and its black flag, slowdown and repair indicators are switched in the expanded **Driver** column row, or in the **Team name** row to show the badge after the team name instead. An inferred status is limited by what RaceMate has actually observed.
 
 ## Fuel Calculator
 

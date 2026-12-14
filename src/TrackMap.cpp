@@ -249,7 +249,12 @@ Point ArrowDirection(const Path& path) {
     const auto& p=path.points; const size_t n=p.size()-1; const Point normal{-a.axis.y,a.axis.x};
     for(size_t i=0;i<n;++i) {
         if(std::abs(Dot(p[i]-a.center,normal))>a.minor*.20) continue;
-        const Point left=Unit(p[(i+n-1)%n]-p[i]), right=Unit(p[(i+1)%n]-p[i]);
+        // Neighbours a few units away: Illustrator leaves tiny back-steps (Watkins Glen Classic's arrow ends in a
+        // 0.1-unit "l-0.1,0") that look like a needle-sharp tip at the shaft's end and turn the arrow around.
+        const double reach=a.major*.03; size_t l=(i+n-1)%n, r=(i+1)%n;
+        for(size_t k=0;k<n && Length(p[l]-p[i])<reach;++k) l=(l+n-1)%n;
+        for(size_t k=0;k<n && Length(p[r]-p[i])<reach;++k) r=(r+1)%n;
+        const Point left=Unit(p[l]-p[i]), right=Unit(p[r]-p[i]);
         const double angle=std::acos(std::clamp(Dot(left,right),-1.,1.));
         if(angle<best && std::abs(Dot(p[i]-a.center,a.axis))>a.major*.3) { best=angle; tip=p[i]; found=true; }
     }
@@ -284,8 +289,9 @@ Point Geometry::At(double fraction,int overrideDirection,double offset) const {
     const int sign=overrideDirection?overrideDirection:direction;
     return Sample(route,distances,Wrap(start/length+sign*(fraction+offset+shift))*length);
 }
-StartFit FitStart(const Geometry& g,const std::vector<Point>& headings) {
-    StartFit fit; if(!g.direction || g.length<=0 || headings.empty()) return fit;
+namespace {
+StartFit FitShift(const Geometry& g,const std::vector<Point>& headings) {
+    StartFit fit; fit.direction=g.direction; if(!g.direction || g.length<=0 || headings.empty()) return fit;
     // The car's mean heading per part of the lap, and the drawing's direction of travel every 1/4000 of it.
     // Both as unit vectors, so that comparing them takes no trigonometry.
     std::vector<std::pair<double,Point>> parts;
@@ -318,6 +324,21 @@ StartFit FitStart(const Geometry& g,const std::vector<Point>& headings) {
     for(int i=-10;i<=10;++i) { const double s=(best+i/10.)/Steps, a=agreement(s); if(a>fit.agreement) { fit.agreement=a; shift=s; } }
     fit.shift=shift>.5?shift-1:shift;
     fit.found=fit.coverage>=.9 && fit.agreement>=.8 && fit.runnerUp<fit.agreement-.15;
+    return fit;
+}
+}
+StartFit FitStart(const Geometry& g,const std::vector<Point>& headings,bool tryReverse) {
+    if(!tryReverse) { StartFit fit=FitShift(g,headings); fit.directionFound=false; return fit; }
+    // Both ways around the drawing: driven the wrong way, no shift and turn lines the headings up, not even on an
+    // oval, whose start stays unresolved while its direction is clear.
+    // Only the path along which cars move, not the drawing's layers.
+    Geometry forward; forward.route=g.route; forward.distances=g.distances; forward.length=g.length; forward.start=g.start; forward.shift=g.shift;
+    forward.direction=g.direction?g.direction:1; Geometry reverse=forward; reverse.direction=-forward.direction;
+    const StartFit a=FitShift(forward,headings), b=FitShift(reverse,headings);
+    StartFit fit=b.agreement>a.agreement?b:a; const double other=b.agreement>a.agreement?a.agreement:b.agreement;
+    fit.reversed=other;
+    fit.directionFound=fit.coverage>=.9 && fit.agreement>=.8 && other<fit.agreement-.15;
+    if(!fit.directionFound) { fit.found=false; fit.direction=g.direction; }
     return fit;
 }
 double Geometry::Heading(double fraction) const {

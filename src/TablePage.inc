@@ -5,7 +5,7 @@ public:
     explicit TablePage(Overlay& o) : PageWindow(ui.heading,ui.text), o_(o) {}
 private:
     enum class Key { None, Window, Rounded, Rows, GapDecimals, GapSigns, HidePit, Leaders, Ahead, Behind, OtherClassRows, ClassHeader, ClassView, OwnClass, LiveGaps, UntimedOrder, ClassColors, LapColors, Progress, PitExit, PitAhead, PitBehind, Column, Header, Footer, ColumnHeadings, CopyColumns };
-    static constexpr int ListId=100, ClassHeaderEditId=240, NameFormatEditId=201, FlagEditId=202, StatusEditId=218, ShortViewEditId=205, SlotEditId=206, BrandLogoEditId=213, BrandNameEditId=214, PositionEditId=230, SectorPartsEditId=219, TopSpeedEditId=220;
+    static constexpr int ListId=100, ClassHeaderEditId=240, NameFormatEditId=201, FlagEditId=202, StatusEditId=218, ShortViewEditId=205, SlotEditId=206, BrandLogoEditId=213, BrandNameEditId=214, PositionEditId=230, SectorPartsEditId=219, TopSpeedEditId=220, TeamStatusEditId=221;
     struct ColumnText { const wchar_t* name; const wchar_t* detail; };
     static constexpr ColumnText ColumnTexts[]={
         {L"Position",L"Overall or class position"},{L"Car number",L"On the class color"},{L"Driver",L""},
@@ -33,7 +33,7 @@ private:
     }
     void OnSize(int width,int height) override { Place(list_.Handle(),0,0,width,height); }
 
-    bool HasOptions(int id) const { return (id==PositionColumn && o_.kind==RelativeKind) || id==DriverColumn || id==LicenseColumn || id==IRatingColumn || id==CombinedRatingColumn || id==BrandColumn || id==SectorsColumn || id==TopSpeedColumn; }
+    bool HasOptions(int id) const { return (id==PositionColumn && o_.kind==RelativeKind) || id==DriverColumn || id==LicenseColumn || id==IRatingColumn || id==CombinedRatingColumn || id==BrandColumn || id==SectorsColumn || id==TopSpeedColumn || id==TeamColumn; }
     // Short views: License, iRating, Safety and iRating.
     static int ShortViewIndex(int id) { return id==CombinedRatingColumn?2:id-LicenseColumn; }
     std::wstring ColumnDetail(int id) const {
@@ -43,7 +43,14 @@ private:
             // With the status badge after the name, which is part of the driver's column here.
             std::wstring text=std::wstring(NameFormats[o_.table.nameFormat])+L"  \u00B7  ";
             if(!o_.table.showStatus) return text+L"no status badge";
+            if(TeamBadge(o_)) return text+L"badge after the team name";
             text+=L"badge: PIT, TOW, OUT";
+            for(int i=0;i<3;++i) if(o_.table.driverFlags[i]) text+=std::wstring(L", ")+FlagNames[i];
+            return text;
+        }
+        case TeamColumn: {
+            if(!o_.table.teamStatus) return ColumnTexts[id].detail;
+            std::wstring text=L"Team name  \u00B7  badge: PIT, TOW, OUT";
             for(int i=0;i<3;++i) if(o_.table.driverFlags[i]) text+=std::wstring(L", ")+FlagNames[i];
             return text;
         }
@@ -153,7 +160,7 @@ private:
             row.toggle=shown?1:0; // Every column can be switched off, the Position and the Gap too.
             row.muted=!shown;
             row.dragGroup=1; // Reordered by dragging its grip.
-            if(HasOptions(id)) expandable(row,Key::Column,id,id==DriverColumn?112:48);
+            if(HasOptions(id)) expandable(row,Key::Column,id,id==DriverColumn?112:(id==TeamColumn?76:48));
             else if(anyOptions) row.iconButtons.insert(row.iconButtons.begin(),0);
             push(std::move(row),Key::Column,id);
         }
@@ -187,6 +194,10 @@ private:
             editors_.Combo(NameFormatEditId,std::vector<std::wstring>(std::begin(NameFormats),std::end(NameFormats)),o_.table.nameFormat,94,10,200);
             editors_.Check(StatusEditId,L"Status badge after the name: PIT, TOW, OUT",o_.table.showStatus,0,46,360);
             for(int i=0;i<3;++i) editors_.Check(FlagEditId+i,FlagNames[i],o_.table.driverFlags[i],20+i*170,74,150);
+        } else if(expandedId_==TeamColumn) {
+            // The same badge as after the driver's name, with the same flags; shown here it leaves the name without.
+            editors_.Check(TeamStatusEditId,L"Status badge after the team name: PIT, TOW, OUT",o_.table.teamStatus,0,10,360);
+            for(int i=0;i<3;++i) editors_.Check(FlagEditId+i,FlagNames[i],o_.table.driverFlags[i],20+i*170,38,150);
         } else if(expandedId_==SectorsColumn) {
             editors_.Label(L"Sector detail",0,10,90);
             editors_.Combo(SectorPartsEditId,{L"SDK sectors",L"3 mini-sectors per sector"},o_.table.sectorParts==3?1:0,94,10,200);
@@ -250,6 +261,10 @@ private:
         }
         if(id==PositionEditId) {
             if(!syncing_ && code==CBN_SELCHANGE && editors_.Selection(id)>=0) { o_.table.classPositions=editors_.Selection(id)==0; Changed(); }
+            return true;
+        }
+        if(id==TeamStatusEditId) {
+            if(!syncing_ && code==BN_CLICKED) { o_.table.teamStatus=editors_.Checked(id); Changed(); }
             return true;
         }
         if(id==StatusEditId) {

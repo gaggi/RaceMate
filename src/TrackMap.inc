@@ -43,28 +43,41 @@ void ForgetNorth() {
 // Where iRacing starts the lap on the drawing: some maps draw the start line where the timing line is not (COTA).
 // Your car's compass heading around a lap, against the drawing's direction of travel, settles it per layout; until
 // then the drawn stripe counts. Headings are summed in 500 parts of the lap while you drive on track.
+// The same lap also checks the driving direction read from the SVG's arrow: when the drawing fits clearly better the
+// other way around, or the arrow gave none, the measured direction replaces it. Both are kept per layout.
 struct StartState {
     int layout=-1; bool settled=false; double shift=0;
+    int direction=0; bool directionSettled=false; // 1 or -1 along the drawn path, as Geometry::direction.
     std::vector<trackmap::Point> headings; int samples=0, evaluated=0;
 } lapStart;
 constexpr int StartParts=500;
 void ForgetStart() {
-    if(lapStart.layout>=0) WritePrivateProfileStringW(L"Start",std::to_wstring(lapStart.layout).c_str(),nullptr,MeasuredFile().c_str());
-    lapStart.settled=false; lapStart.shift=0; lapStart.headings.assign(StartParts,{}); lapStart.samples=lapStart.evaluated=0;
+    if(lapStart.layout>=0) for(const wchar_t* section:{L"Start",L"Direction"}) WritePrivateProfileStringW(section,std::to_wstring(lapStart.layout).c_str(),nullptr,MeasuredFile().c_str());
+    lapStart.settled=lapStart.directionSettled=false; lapStart.shift=0; lapStart.direction=0;
+    lapStart.headings.assign(StartParts,{}); lapStart.samples=lapStart.evaluated=0;
 }
+// The direction the SVG's arrow gave for the loaded layout, before any measured one replaced it.
+int drawnDirection=0;
 void UpdateStart() {
     const int layout=trackMap.ready?trackMap.id:-1;
     if(layout!=lapStart.layout) {
         lapStart={}; lapStart.layout=layout; lapStart.headings.assign(StartParts,{});
         if(layout>=0) {
-            wchar_t text[32]{}; GetPrivateProfileStringW(L"Start",std::to_wstring(layout).c_str(),L"",text,32,MeasuredFile().c_str());
+            const auto key=std::to_wstring(layout); const auto file=MeasuredFile();
+            wchar_t text[32]{}; GetPrivateProfileStringW(L"Start",key.c_str(),L"",text,32,file.c_str());
             wchar_t* end=nullptr; const double shift=std::wcstod(text,&end);
             if(end!=text && std::isfinite(shift) && std::abs(shift)<.5) { lapStart.settled=true; lapStart.shift=shift; }
+            const int direction=static_cast<int>(GetPrivateProfileIntW(L"Direction",key.c_str(),0,file.c_str()));
+            if(direction==1 || direction==-1) { lapStart.direction=direction; lapStart.directionSettled=true; }
         }
     }
     if(layout<0) return;
     if(trackMap.geometry.shift!=lapStart.shift) { trackMap.geometry.shift=lapStart.shift; ++trackMap.revision; }
-    if(lapStart.settled || trackMap.preview || !trackMap.geometry.direction || trackMap.id!=app.session.trackId) return;
+    if(lapStart.direction && trackMap.geometry.direction!=lapStart.direction) {
+        trackMap.geometry.direction=lapStart.direction; ++trackMap.revision;
+        trackMap.message=L"SVG distance projection";
+    }
+    if((lapStart.settled && lapStart.directionSettled) || trackMap.preview || trackMap.id!=app.session.trackId) return;
     // Only your own car driving on track, live: its heading is where it goes.
     const auto& f=app.frame;
     if(!f.onTrack || f.replay || f.player<0 || f.player>=MaxCars || ReferenceCar(f)!=f.player || !std::isfinite(f.yawNorth)) return;
@@ -77,12 +90,24 @@ void UpdateStart() {
     lapStart.evaluated=lapStart.samples;
     const auto covered=std::count_if(lapStart.headings.begin(),lapStart.headings.end(),[](const trackmap::Point& p){return p.x!=0 || p.y!=0;});
     if(covered<StartParts*9/10) return;
-    const auto fit=trackmap::FitStart(trackMap.geometry,lapStart.headings);
-    if(!fit.found) return;
-    lapStart.settled=true; lapStart.shift=fit.shift;
-    wchar_t text[32]; swprintf(text,32,L"%.4f",fit.shift);
-    WritePrivateProfileStringW(L"Start",std::to_wstring(layout).c_str(),text,MeasuredFile().c_str());
-    trackMap.geometry.shift=fit.shift; ++trackMap.revision; RefreshPage();
+    const auto fit=trackmap::FitStart(trackMap.geometry,lapStart.headings,!lapStart.directionSettled);
+    const auto key=std::to_wstring(layout); const auto file=MeasuredFile();
+    bool changed=false;
+    if(fit.directionFound && !lapStart.directionSettled) {
+        lapStart.directionSettled=true;
+        // A start measured the other way around belongs to the wrong direction.
+        if(fit.direction!=trackMap.geometry.direction && lapStart.settled) { lapStart.settled=false; lapStart.shift=0; WritePrivateProfileStringW(L"Start",key.c_str(),nullptr,file.c_str()); }
+        lapStart.direction=fit.direction; trackMap.geometry.direction=fit.direction; trackMap.geometry.shift=lapStart.shift;
+        WritePrivateProfileStringW(L"Direction",key.c_str(),std::to_wstring(fit.direction).c_str(),file.c_str());
+        trackMap.message=L"SVG distance projection"; changed=true;
+    }
+    if(fit.found && !lapStart.settled && fit.direction==trackMap.geometry.direction) {
+        lapStart.settled=true; lapStart.shift=fit.shift;
+        wchar_t text[32]; swprintf(text,32,L"%.4f",fit.shift);
+        WritePrivateProfileStringW(L"Start",key.c_str(),text,file.c_str());
+        trackMap.geometry.shift=fit.shift; changed=true;
+    }
+    if(changed) { ++trackMap.revision; RefreshPage(); }
 }
 int MapNorthTurn() { return north.settled>=0?north.settled:NorthTurnFromOffset(app.session.trackNorthOffset); }
 // Your car in its pit stall stands along the pit lane: its YawNorth against the drawn pit lane beside the stall
@@ -155,7 +180,7 @@ void UpdateTrackMap() {
     if(trackMap.task.Poll(result)) {
         ++trackMap.revision;
         if(result && result->map) {
-            trackMap.geometry=std::move(result->map.geometry); trackMap.ready=true; trackMap.cached=result->cached;
+            trackMap.geometry=std::move(result->map.geometry); trackMap.ready=true; trackMap.cached=result->cached; drawnDirection=trackMap.geometry.direction;
             trackMap.message=trackMap.geometry.direction?L"SVG distance projection":L"Direction unresolved; car positions hidden";
         } else trackMap.message=result?Wide(result->map.error):L"SVG loader failed; retry in settings";
     }

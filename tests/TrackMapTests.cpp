@@ -171,6 +171,24 @@ void UnitTests() {
         std::vector<Point> round(500);
         for(size_t i=0;i<round.size();++i) { const double heading=ring.geometry.Heading((i+.5)/round.size()); round[i]={std::cos(heading),std::sin(heading)}; }
         Require(!FitStart(ring.geometry,round).found,"a track that looks alike half a lap on stays unresolved");
+        // Driven against the drawn direction: the reverse fits and replaces it; the right way round is confirmed.
+        auto backwards=l.geometry; backwards.direction=-l.geometry.direction;
+        const auto reversed=FitStart(backwards,headings(.06,1),true);
+        Require(reversed.directionFound && reversed.direction==l.geometry.direction && reversed.found && std::abs(reversed.shift-.06)<.002,"a lap driven against the drawn direction measures the direction");
+        Require(!FitStart(backwards,headings(.06,1)).directionFound,"without tryReverse the direction stays as drawn");
+        const auto confirmed=FitStart(l.geometry,headings(.06,1),true);
+        Require(confirmed.directionFound && confirmed.direction==l.geometry.direction && confirmed.found,"the drawn direction is confirmed");
+        auto none=l.geometry; none.direction=0;
+        Require(FitStart(none,headings(.06,1),true).direction==l.geometry.direction,"a drawing without an arrow gets its direction from the car");
+        Require(!FitStart(backwards,headings(.06,.8),true).directionFound,"part of a lap settles no direction");
+        auto ringReversed=ring.geometry; ringReversed.direction=-ring.geometry.direction;
+        const auto oval=FitStart(ringReversed,round,true);
+        Require(oval.directionFound && oval.direction==ring.geometry.direction && !oval.found,"an oval's direction is clear while its start stays unresolved");
+    }
+    {
+        // An arrow whose shaft ends in a tiny back-step, as Illustrator exported Watkins Glen Classic: the step is no tip.
+        const auto stepped=Prepare(Svg(Band),Svg(Stripe+"<path d=\"M135 45H105V35L80 50L105 65V55H135l-0.1,0c2.8,0,5-2.2,5-5S137.8,45,135,45Z\"/>"));
+        Require(stepped && stepped.geometry.direction==-1,"a tiny back-step at the shaft's end does not turn the arrow around");
     }
     Require(TrackFolder(448)=="indianapolis" && TrackFolder(253)==TrackFolder(249) && TrackFolder(999999).empty(),"layouts know their track by its CDN folder");
     const auto* source=FindSource(353);

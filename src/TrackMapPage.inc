@@ -86,10 +86,15 @@ private:
                 wchar_t text[96]; swprintf(text,96,L"%+.1f %% of the lap from the drawn line, measured from your car's heading around a lap.",lapStart.shift*100);
                 row.detail=text; row.button=L"Measure again";
             } else row.detail=L"The drawn line, until your car has driven a lap on this layout; then measured from its heading.";
+            // The driving direction is checked on the same lap; say so where it differs from the SVG's arrow.
+            if(lapStart.layout>=0 && lapStart.directionSettled) {
+                row.detail+=lapStart.direction==drawnDirection?L" Driving direction confirmed by your car.":(drawnDirection?L" Driving direction measured by your car; the SVG's arrow points the other way.":L" Driving direction measured by your car; the SVG has none.");
+                row.button=L"Measure again";
+            }
             push(std::move(row),StartKey);
         }
         RowList::Row cache; cache.title=L"Map cache"; cache.detail=TrackMapCache().wstring(); cache.button=L"Open folder"; push(std::move(cache),Cache);
-        RowList::Row note; note.title=L"Car positions"; note.detail=L"Start/finish and direction come from the official SVG; where iRacing starts the lap is measured once per layout, as above. Lap percentages follow the drawing's path length. SVGs download once per layout while this overlay is enabled."; push(std::move(note),Info);
+        RowList::Row note; note.title=L"Car positions"; note.detail=L"Start/finish and direction come from the official SVG; where iRacing starts the lap, and the driving direction, are measured once per layout, as above. Lap percentages follow the drawing's path length. SVGs download once per layout while this overlay is enabled."; push(std::move(note),Info);
         heading(L"Overlay"); push(RemoveOverlayRow(),WindowKey,WindowRemove);
         list_.SetRows(std::move(rows));
     }

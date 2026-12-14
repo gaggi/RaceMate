@@ -381,7 +381,7 @@ void CopyColumns(const Overlay& from,Overlay& to) {
     }
     t.columnOrder=order; StatusAfterDriver(t.columnOrder);
     t.driverColumns=f.driverColumns; t.extraColumns=f.extraColumns; t.driverShortView=f.driverShortView; t.driverFlags=f.driverFlags;
-    t.showPosition=f.showPosition; t.showNumber=f.showNumber; t.showGap=f.showGap; t.showDriver=f.showDriver; t.showStatus=f.showStatus; t.nameFormat=f.nameFormat; t.columnHeaders=f.columnHeaders;
+    t.showPosition=f.showPosition; t.showNumber=f.showNumber; t.showGap=f.showGap; t.showDriver=f.showDriver; t.showStatus=f.showStatus; t.teamStatus=f.teamStatus; t.nameFormat=f.nameFormat; t.columnHeaders=f.columnHeaders;
     t.classColors=f.classColors; t.brandLogo=f.brandLogo; t.brandName=f.brandName; t.gapSigns=f.gapSigns; t.interval=f.interval; t.sectorParts=f.sectorParts;
     if(from.kind==to.kind) { t.best=f.best; t.last=f.last; }
     if(from.kind==to.kind && to.kind==RelativeKind) t.classPositions=f.classPositions;

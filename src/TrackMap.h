@@ -49,8 +49,11 @@ struct Result {
 // {cos, sin} of YawNorth while the car was in the i-th of headings.size() equal parts of the lap. The shift, added
 // to the geometry's, lines the drawing's direction of travel, turned by one common angle, up with the car's.
 // Found only when nearly the whole lap is covered, the headings agree and no other shift fits nearly as well.
-struct StartFit { double shift=0, agreement=0, runnerUp=0, coverage=0; bool found=false; };
-StartFit FitStart(const Geometry& geometry, const std::vector<Point>& headings);
+// With tryReverse, the drawing is also tried the other way around: direction is the way the car drives on it, settled
+// (directionFound) when nearly the whole lap is covered and one way fits clearly better; reversed is the other way's
+// agreement. A geometry without a direction is tried both ways. The shift then belongs to that direction.
+struct StartFit { double shift=0, agreement=0, runnerUp=0, coverage=0, reversed=0; int direction=0; bool found=false, directionFound=false; };
+StartFit FitStart(const Geometry& geometry, const std::vector<Point>& headings, bool tryReverse=false);
 // SVGs are parsed once on a worker. No telemetry learning or track-specific corrections.
 Result Prepare(std::string active, std::string finish, std::string pit={}, std::string turns={}, std::string background={}, std::string inactive={});
 struct Source { int id; const char* slug; const char* folder; };
