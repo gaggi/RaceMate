@@ -114,6 +114,11 @@ struct Frame {
     double replayTime = -1;
     unsigned flags = 0;
     double time = 0, timeLeft = -1, lapsLeft = -1, fuel = 0, lapPct = 0, lastLap = -1, bestLap = -1;
+    // iRacing's delta bar, seconds ahead (-) or behind (+) of each reference in the lap underway, in the order of
+    // LapReference from ReferenceBestLap: best lap, optimal lap, session best, session optimal, session last. NaN
+    // while iRacing marks it invalid.
+    std::array<double, 5> deltas = { std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN() };
     // The pit menu: PitSvFlags, PitSvFuel (litres to add) and PitRepairLeft (mandatory repair seconds).
     unsigned pitSvFlags = 0; double pitSvFuel = 0, pitRepair = 0;
     double brake = -1; // Brake pedal, 0 to 1; -1 when not reported.
@@ -377,28 +382,59 @@ struct FuelPlan {
     std::array<FuelLap, 10> history{}; int historyCount = 0; // Oldest first.
     RacePrediction prediction;
 };
-// Your own laps for the Lap Times overlay. A lap counts toward the stint average and the best lap when it ran whole
-// at racing speed: no pit lane, no caution, not the first partial lap. Leaving the pits starts a stint.
-struct TimedLap { int lap = -1; double time = -1; bool counted = false, pit = false, caution = false; int stint = 0; };
+// Your own laps for the Lap Times overlay: every lap completed, with iRacing's own time, or the time measured from
+// line to line where iRacing gives none. A lap counts toward the stint average and the best lap when it ran whole at
+// racing speed: no pit lane, no caution, no interruption (a reset, a tow, a replay, time running back). Leaving the
+// pits starts a stint. An interrupted lap without a time of iRacing's stays listed without one.
+// What the Lap Times overlay compares a lap and its sectors with: your best lap and sectors of the session or your
+// class's best, both as they stood before the lap, or one of iRacing's delta bar references, from its delta.
+enum LapReference { ReferenceOwnBest, ReferenceClassBest, ReferenceBestLap, ReferenceOptimalLap, ReferenceSessionBest,
+    ReferenceSessionOptimal, ReferenceSessionLast, ReferenceCount };
+constexpr int FirstDeltaReference = ReferenceBestLap; // Frame::deltas[r - FirstDeltaReference].
+struct TimedLap {
+    int lap = -1; double time = -1; bool counted = false, pit = false, caution = false; int stint = 0; bool interrupted = false;
+    // Each SDK sector's time, -1 where not seen whole; empty on a track without sectors.
+    std::vector<double> sectors;
+    // Against each reference, seconds; below zero faster. NaN where unknown.
+    std::array<double, ReferenceCount> gap = [] { std::array<double, ReferenceCount> g; g.fill(std::numeric_limits<double>::quiet_NaN()); return g; }();
+    std::array<std::vector<double>, ReferenceCount> sectorGaps;
+};
 struct LapSummary {
     std::vector<TimedLap> laps;           // The last ones, oldest first.
     double stintAverage = -1, best = -1;  // Of counted laps: in the current stint, and in the session.
     int stintLaps = 0;
+    std::vector<double> bestSectors;      // Your best of each sector in counted laps; -1 where none.
 };
+// Your class's best lap and best sectors so far, for ReferenceClassBest; -1 where none.
+struct ClassBests { double lap = -1; std::vector<double> sectors; };
 class LapTimes {
 public:
     static constexpr int Size = 10;
     static constexpr double ExactWait = 3; // Seconds to wait at the line for iRacing's own lap time.
     void Reset() { *this = {}; }
-    void Update(const Session&, const Frame&);
+    // classBests: as they stand before this frame's own laps and sectors.
+    void Update(const Session&, const Frame&, const ClassBests* classBests = nullptr);
     LapSummary Summary() const;
 private:
+    static constexpr int Deltas = ReferenceCount - FirstDeltaReference;
     void Finish(int index);
+    void Rewind(int lap);
+    void ClearSplits();
+    void Split(const Frame&, const ClassBests*);
+    void Record(const Frame&, int lap, double previousLast, const ClassBests*);
     std::array<TimedLap, Size> laps_{}; int count_ = 0, cursor_ = 0;
     std::string key_; int session_ = -1, player_ = -1, lap_ = -1, stint_ = 0, pending_ = -1;
-    bool anchored_ = false, partial_ = false, dirty_ = false, caution_ = false, inPit_ = false;
+    bool anchored_ = false, partial_ = false, dirty_ = false, caution_ = false, interrupted_ = false, inPit_ = false;
     double start_ = -1, time_ = -1, crossed_ = -1, lastSeen_ = -1, pendingLast_ = -1, preStart_ = -1;
     double stintSum_ = 0, best_ = -1; int stintCount_ = 0;
+    // Sectors of the lap underway: where each starts, when the car passed it and iRacing's deltas there; the deltas
+    // last seen in the final sector; your class's best of each sector as it ended. All cleared by an interruption.
+    std::vector<double> starts_, splitTimes_, classSplits_, bestSectors_;
+    std::array<std::vector<double>, Deltas> splitDeltas_;
+    std::array<double, Deltas> endDeltas_{}, previousDeltas_{};
+    double previousPct_ = -1, previousTime_ = -1;
+    // The lap waiting for iRacing's time: your class's best lap at its line.
+    double pendingClassLap_ = -1; std::vector<double> pendingClass_;
 };
 enum class OpponentFuelStatus { None, End, Save };
 // Own-class estimate: a full tank at the last observed stop, using own consumption and pace.

@@ -71,6 +71,21 @@ void RaceControlTests() {
     Require(Count(events,EventType::Overtake)==1 && events.Events().back().car==1 && events.Events().back().estimated,"stable adjacent race pass captured once");
     events.Reset(); f=TestFrame(); events.Update(s,f); f.time+=.1; f.cars[0].pit=true; f.cars[0].position=2; f.cars[1].position=1; events.Update(s,f);
     for(int i=0;i<3;++i) { f.time+=1; events.Update(s,f); } Require(Count(events,EventType::Overtake)==0,"pit position swaps are not track overtakes");
+    {
+        // Two classes mixed in the order, the drivers listed out of it: two passes in one frame among the GT3s,
+        // and a swap of places with the GT4 that is no pass.
+        auto multi=s;
+        multi.drivers.insert(multi.drivers.begin(),{{4,1,1900,0xffcc44,false,false,"Five","5","GT3"},{2,2,1800,0x44ccff,false,false,"Three","3","GT4"},{3,1,2000,0xffcc44,false,false,"Four","4","GT3"}});
+        EventRecorder field; auto g=TestFrame();
+        for(int i=2;i<5;++i) { auto& c=g.cars[i]; c.surface=3; c.completed=3; c.lap=4; c.pct=.5-i*.005; c.position=i+1; }
+        field.Update(multi,g);
+        // Places One, Two, Three (GT4), Four, Five become Two, One, Three, Five, Four; then Five passes the GT4.
+        g.time+=.1; g.cars[0].position=2; g.cars[1].position=1; g.cars[3].position=5; g.cars[4].position=4; field.Update(multi,g);
+        g.time+=.1; g.cars[4].position=3; g.cars[2].position=4; field.Update(multi,g);
+        for(int i=0;i<3;++i) { g.time+=1; field.Update(multi,g); }
+        int byTwo=0, byFive=0; for(const auto& e:field.Events()) if(e.type==EventType::Overtake) { byTwo+=e.car==1; byFive+=e.car==4; }
+        Require(Count(field,EventType::Overtake)==2 && byTwo==1 && byFive==1,"passes within a class count with classes mixed, swaps across classes do not");
+    }
     s.key="next-session"; events.Update(s,f); Require(events.Events().empty(),"new session resets event history");
     Require(CameraNumber("7")==7 && CameraNumber("007")==3007 && CameraNumber("00")==2000 && CameraNumber("abc")<0,"camera numbers preserve leading zero identities");
     const auto seek=ReplayMessage(3,3723.5,10); Require(seek.command==12 && seek.arg==3 && seek.data==3713500,"long replay timestamp retains high bits");

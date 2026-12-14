@@ -12,6 +12,17 @@ double SectorDuration(int car,int sector,int part=-1) {
     if(!app.frame.connected || View(app.frame)==ViewMode::Replay) return -1;
     return app.sectors.Latest(car,sector,part);
 }
+// The class's fastest of the car's class, counted splits only; the preview's from its fastest car.
+double SectorClassBest(int car,int sector,int part=-1) {
+    if(app.preview) {
+        int classId=-1; for(const auto& d:app.session.drivers) if(d.index==car) classId=d.classId;
+        double best=-1;
+        for(const auto& d:app.session.drivers) if(d.classId==classId) { const double t=SectorDuration(d.index,sector,part); if(t>0 && (best<0 || t<best)) best=t; }
+        return best;
+    }
+    if(!app.frame.connected || View(app.frame)==ViewMode::Replay) return -1;
+    return app.sectors.ClassBest(car,sector,part);
+}
 COLORREF SectorPaceColor(int car,int sector,int part=-1) {
     using Pace=SectorTiming::Pace;
     const auto status=app.preview?static_cast<Pace>(1+(sector+(part<0?0:part)+std::max(0,car))%3):
@@ -36,6 +47,7 @@ std::wstring SectorColumnTitle(int i,int parts) {
     return parts==3?L"S"+std::to_wstring(i/3+1)+L"."+std::to_wstring(i%3+1):L"S"+std::to_wstring(i+1);
 }
 double SectorColumnTime(int car,int i,int parts) { return parts==3?SectorDuration(car,i/3,i%3):SectorDuration(car,i); }
+double SectorColumnClassBest(int car,int i,int parts) { return parts==3?SectorClassBest(car,i/3,i%3):SectorClassBest(car,i); }
 COLORREF SectorColumnColor(int car,int i,int parts) { return parts==3?SectorPaceColor(car,i/3,i%3):SectorPaceColor(car,i); }
 const std::wstring& SectorMapCaption() {
     static const std::wstring text=L"Green: PB · Purple: class best · Yellow: slower";

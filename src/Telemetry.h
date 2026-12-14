@@ -36,7 +36,10 @@ public:
         dcABS, dcTractionControl, dcTractionControl2, dcThrottleShape, dcFuelMixture, dcEngineBraking, IsGarageVisible, Brake, CarLeftRight,
         dcPeakBrakeBias, dcTractionControl3, dcTractionControl4, dcEnginePower, dcBoostLevel, dcAntiRollFront, dcAntiRollRear,
         dcWeightJackerLeft, dcWeightJackerRight, dcDiffEntry, dcDiffMiddle, dcDiffExit, dcMGUKDeployMode, dcMGUKDeployFixed, dcMGUKRegenGain,
-        PlayerCarTeamIncidentCount, VarCount
+        PlayerCarTeamIncidentCount,
+        LapDeltaToBestLap, LapDeltaToOptimalLap, LapDeltaToSessionBestLap, LapDeltaToSessionOptimalLap, LapDeltaToSessionLastlLap,
+        LapDeltaToBestLap_OK, LapDeltaToOptimalLap_OK, LapDeltaToSessionBestLap_OK, LapDeltaToSessionOptimalLap_OK, LapDeltaToSessionLastlLap_OK,
+        VarCount
     };
     explicit Telemetry(const wchar_t* mappingName = L"Local\\IRSDKMemMapFileName") : name_(mappingName) {}
     ~Telemetry() { Close(); }

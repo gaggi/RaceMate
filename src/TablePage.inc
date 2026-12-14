@@ -5,7 +5,7 @@ public:
     explicit TablePage(Overlay& o) : PageWindow(ui.heading,ui.text), o_(o) {}
 private:
     enum class Key { None, Window, Rounded, Rows, GapDecimals, GapSigns, HidePit, Leaders, Ahead, Behind, OtherClassRows, ClassHeader, ClassView, OwnClass, LiveGaps, UntimedOrder, ClassColors, LapColors, Progress, PitExit, PitAhead, PitBehind, Column, Header, Footer, ColumnHeadings, CopyColumns };
-    static constexpr int ListId=100, ClassHeaderEditId=240, NameFormatEditId=201, FlagEditId=202, StatusEditId=218, ShortViewEditId=205, SlotEditId=206, BrandLogoEditId=213, BrandNameEditId=214, PositionEditId=230, SectorPartsEditId=219, TopSpeedEditId=220, TeamStatusEditId=221;
+    static constexpr int ListId=100, ClassHeaderEditId=240, NameFormatEditId=201, FlagEditId=202, StatusEditId=218, ShortViewEditId=205, SlotEditId=206, BrandLogoEditId=213, BrandNameEditId=214, PositionEditId=230, SectorPartsEditId=219, TopSpeedEditId=220, SectorGapEditId=221, TeamStatusEditId=222;
     struct ColumnText { const wchar_t* name; const wchar_t* detail; };
     static constexpr ColumnText ColumnTexts[]={
         {L"Position",L"Overall or class position"},{L"Car number",L"On the class color"},{L"Driver",L""},
@@ -54,7 +54,10 @@ private:
             for(int i=0;i<3;++i) if(o_.table.driverFlags[i]) text+=std::wstring(L", ")+FlagNames[i];
             return text;
         }
-        case SectorsColumn: return o_.table.sectorParts==3?L"S1.1, S1.2 … one column per mini-sector. Green personal best, purple class best, yellow slower; estimated.":ColumnTexts[id].detail;
+        case SectorsColumn:
+            if(o_.table.sectorGap==1) return o_.table.sectorParts==3?L"S1.1, S1.2 … one column per mini-sector: the class best in purple, everyone else red by how far off it; estimated.":L"S1, S2, S3 …: the class best in purple, everyone else red by how far off it; estimated.";
+            if(o_.table.sectorGap==2) return o_.table.sectorParts==3?L"S1.1, S1.2 … one column per mini-sector against yours: green slower than you, red faster; estimated.":L"S1, S2, S3 … against yours: green slower than you, red faster; your own row shows times; estimated.";
+            return o_.table.sectorParts==3?L"S1.1, S1.2 … one column per mini-sector. Green personal best, purple class best, yellow slower; estimated.":ColumnTexts[id].detail;
         case TopSpeedColumn: return o_.table.topSpeedSession?L"km/h over the session, from each car's way around the track; estimated":ColumnTexts[id].detail;
         case GapColumn: return o_.kind==RelativeKind?L"Time to each car, estimated":L"Gap to the class leader";
         case BrandColumn: return o_.table.brandLogo && o_.table.brandName?L"Logo and name":(o_.table.brandLogo?L"Logo":(o_.table.brandName?L"Name":L"Nothing chosen"));
@@ -160,7 +163,7 @@ private:
             row.toggle=shown?1:0; // Every column can be switched off, the Position and the Gap too.
             row.muted=!shown;
             row.dragGroup=1; // Reordered by dragging its grip.
-            if(HasOptions(id)) expandable(row,Key::Column,id,id==DriverColumn?112:(id==TeamColumn?76:48));
+            if(HasOptions(id)) expandable(row,Key::Column,id,id==DriverColumn?112:(id==SectorsColumn?84:(id==TeamColumn?76:48)));
             else if(anyOptions) row.iconButtons.insert(row.iconButtons.begin(),0);
             push(std::move(row),Key::Column,id);
         }
@@ -201,6 +204,8 @@ private:
         } else if(expandedId_==SectorsColumn) {
             editors_.Label(L"Sector detail",0,10,90);
             editors_.Combo(SectorPartsEditId,{L"SDK sectors",L"3 mini-sectors per sector"},o_.table.sectorParts==3?1:0,94,10,200);
+            editors_.Label(L"Show",0,46,90);
+            editors_.Combo(SectorGapEditId,{L"Times",L"Gap to the class best",L"Gap to you"},o_.table.sectorGap,94,46,200);
         } else if(expandedId_==TopSpeedColumn) {
             editors_.Label(L"Top speed of",0,10,90);
             editors_.Combo(TopSpeedEditId,{L"The last lap",L"The session"},o_.table.topSpeedSession?1:0,94,10,200);
@@ -253,6 +258,10 @@ private:
         }
         if(id==SectorPartsEditId) {
             if(!syncing_ && code==CBN_SELCHANGE && editors_.Selection(id)>=0) { o_.table.sectorParts=editors_.Selection(id)==1?3:1; Changed(); }
+            return true;
+        }
+        if(id==SectorGapEditId) {
+            if(!syncing_ && code==CBN_SELCHANGE && editors_.Selection(id)>=0) { o_.table.sectorGap=editors_.Selection(id); Changed(); }
             return true;
         }
         if(id==TopSpeedEditId) {

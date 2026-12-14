@@ -118,7 +118,7 @@ Relative and Standings use the same set of columns. Each overlay has its own cho
 | Last pit lap (PIT LAP) | Lap of the last observed pit entry. | – |
 | Pit lane time (PIT TIME) | Time from pit entry to pit exit. | – |
 | Pit stop time (PIT STOP) | Estimated time standing in the pit stall, marked `≈`. | – |
-| Sector times (S1, S2 … or S1.1, S1.2 …) | One column per sector with its observed time, colored green (personal best), purple (class best this session) or yellow (slower). A new S1 clears the previous lap's later sectors; see [sector timing](sector-timing.md). | **Sector detail**: SDK sectors or 3 mini-sectors per sector. |
+| Sector times (S1, S2 … or S1.1, S1.2 …) | One column per sector with its observed time, colored green (personal best), purple (class best this session) or yellow (slower). A new S1 clears the previous lap's later sectors; see [sector timing](sector-timing.md). | **Sector detail**: SDK sectors or 3 mini-sectors per sector. **Show**: **Times**; **Gap to the class best**, the class best in purple and everyone else in red by how far off it; or **Gap to you**, your row with times and everyone else green where slower than you and red where faster. |
 | Fuel to finish (FUEL) | For cars of your class: green **END** if they can reach the finish at normal consumption, yellow **SAVE** if only with fuel saving; see the [strategy guide](fuel-and-pit-strategy.md#opponent-fuel-end-and-save). | – |
 | Completed laps (LAPS) | Laps completed instead of the current lap number. Standings only. | – |
 | Positions gained (GAIN) | ▲/▼ places won or lost against the starting grid. Standings only. | – |
@@ -291,15 +291,17 @@ For the first 2 s after you get in, the dials settle to the setup and nothing sh
 
 ![Lap Times with ten laps, a caution lap, the best lap in purple and the stint average](images/lap-times.png)
 
-Your last laps, newest at the top: the lap, its time and the gap to your best lap. Your best lap is purple and marked **BEST**. Laps that do not count are grey and marked: **PIT** for laps through the pit lane, the in-lap and the out-lap, **CAUTION** for laps under a full-course caution. The first partial lap after joining is not listed. Under the laps, **STINT AVG** is the average of the counted laps since you last left the pits, with how many there were, and **BEST** your fastest counted lap of the session.
+Your last laps, newest at the top: the lap, its time and its gap to what you compare with, green where faster and red where slower. Your best lap is purple. With **Sectors** on, a column per sector of the track follows: each sector's time, your best of each in purple, its gap, or both one above the other. Laps that do not count are grey and marked: **PIT** for laps through the pit lane, the in-lap and the out-lap, **CAUTION** for laps under a full-course caution, **RESET** for laps interrupted by an active reset, a tow or a replay. Every lap you complete is listed; an interrupted lap iRacing gives no time for shows a dash. Laps you rewind with an active reset leave the list and appear again when you drive them. Under the laps, **STINT AVG** is the average of the counted laps since you last left the pits, with how many there were, and **BEST** your fastest counted lap of the session.
 
 | Setting | Effect |
 | --- | --- |
 | Laps shown | 3 to 10 |
-| Gap to your best | The gap beside each lap, and PIT and CAUTION; off, the overlay is narrower |
+| Gap | The gap beside each lap, and PIT, CAUTION and RESET; off, the overlay is narrower |
+| Sectors | **Off**, **Times**, **Gaps** or **Both**; a column per SDK sector |
+| Compared with | What the gaps of laps and sectors are against: **Your best lap** or the **Class best** of this session as they stood before the lap, or one of iRacing's delta bar references: **best lap** and **optimal lap** from any session, **session best**, **session optimal** and **last lap** |
 | Stint average, Best lap | The two values under the laps |
 
-Times are iRacing's own lap times; until iRacing reports one, about a second after the line, the time RaceMate measured. A new session starts the list again. Lap Times is off in a new layout: add it with **Add overlay**, or switch it on in the list.
+Times are iRacing's own lap times; until iRacing reports one, about a second after the line, the time RaceMate measured from line to line, which also stays when iRacing reports none. Gaps against an iRacing reference come from iRacing's delta: a sector's gap is how much the delta changed over it, the lap's the delta at the line; without a valid reference, as before your first lap on a car and track, they stay empty. Sector times are measured between the frames around each split. A new session, driver or event starts the list again. Lap Times is off in a new layout: add it with **Add overlay**, or switch it on in the list.
 
 ## Stream Cover
 

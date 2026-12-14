@@ -8,7 +8,7 @@ public:
 private:
     enum class Key { None, Window, Layout, Rounded, Module, Band, Info, SetupChanges, PitStrip, Countdown, SideCar, SideApart, RadarBackground, RadarRange, RadarShows, RadarDistances, TrafficBackground, TrafficCars, TrafficGapKey, TrafficFaster,
         AdjustPlace, AdjustTime, AdjustWas, AdjustTimer, AdjustGroup, AdjustSample, CoverPicture, CoverFit, CoverWidth, CoverHeight, CoverPictureSize,
-        LapCount, LapGap, LapStint, LapBest };
+        LapCount, LapGap, LapStint, LapBest, LapSectors, LapReferenceKey };
     static constexpr int ListId=100, FuelRowEditId=200, WindPartEditId=210, HumidityEditId=212, HistoryPartEditId=213, CautionEditId=220, TargetRefuelEditId=221, ClassLeaderEditId=222, SlotEditId=230, HeaderRow=1000, FooterRow=1001, NameRow=1002;
 
     void OnCreate() override {
@@ -136,15 +136,28 @@ private:
             header(L"Laps");
             RowList::Row count; count.title=L"Laps shown"; count.detail=L"Your last laps, newest at the top";
             count.slider=l.laps; count.sliderMin=3; count.sliderMax=LapTimes::Size; push(std::move(count),Key::LapCount);
-            RowList::Row gap; gap.title=L"Gap to your best"; gap.toggle=l.gap?1:0;
-            gap.detail=L"Beside each lap; PIT and CAUTION mark the laps that do not count"; push(std::move(gap),Key::LapGap);
+            RowList::Row gap; gap.title=L"Gap"; gap.toggle=l.gap?1:0;
+            gap.detail=L"Beside each lap, against the comparison below: green faster, red slower. PIT, CAUTION and RESET mark the laps that do not count"; push(std::move(gap),Key::LapGap);
+            RowList::Row sectors; sectors.title=L"Sectors"; sectors.choices={L"Off",L"Times",L"Gaps",L"Both"}; sectors.choice=l.sectors;
+            static constexpr const wchar_t* SectorDetails[]={L"A column per sector of the track beside each lap",L"Each sector's time; your best of each in purple",
+                L"Each sector against the comparison below: green faster, red slower",L"Time and gap, one above the other; the rows grow taller"};
+            sectors.detail=SectorDetails[l.sectors]; push(std::move(sectors),Key::LapSectors);
+            RowList::Row reference; reference.title=L"Compared with"; reference.button=LapReferenceNames[l.reference];
+            static constexpr const wchar_t* ReferenceDetails[]={L"Your best lap and sectors of this session, as they stood before each lap",
+                L"Your class's best lap and sectors of this session, as they stood before each lap",
+                L"iRacing's delta to your best lap on this car and track, from any session",
+                L"iRacing's delta to your optimal lap, your best sectors from any session combined",
+                L"iRacing's delta to your best lap of this session",L"iRacing's delta to your optimal lap of this session",
+                L"iRacing's delta to your previous lap"};
+            reference.detail=ReferenceDetails[l.reference]; reference.muted=!l.gap && l.sectors!=SectorGaps && l.sectors!=SectorTimesAndGaps;
+            push(std::move(reference),Key::LapReferenceKey);
             header(L"Under the laps");
             RowList::Row stint; stint.title=L"Stint average"; stint.toggle=l.stint?1:0;
             stint.detail=L"Of the counted laps since you last left the pits"; push(std::move(stint),Key::LapStint);
             RowList::Row best; best.title=L"Best lap"; best.toggle=l.best?1:0;
             best.detail=L"Your fastest counted lap of the session, in purple"; push(std::move(best),Key::LapBest);
             header(L"Which laps count");
-            info(L"Whole laps at racing speed",L"Pit laps, laps under a full-course caution and the first partial lap are listed in grey and left out.");
+            info(L"Whole laps at racing speed",L"Pit laps, laps under a full-course caution and laps with a reset, a tow or a replay are listed in grey and left out.");
             bands(); done(); return;
         }
         if(o_.kind==StreamCoverKind) {
@@ -364,6 +377,13 @@ private:
         case Key::LapGap: if(code==RowList::kToggled) { o_.lapTimes.gap=on; Fit(o_); Changed(); } break;
         case Key::LapStint: if(code==RowList::kToggled) { o_.lapTimes.stint=on; Fit(o_); Changed(); } break;
         case Key::LapBest: if(code==RowList::kToggled) { o_.lapTimes.best=on; Fit(o_); Changed(); } break;
+        case Key::LapSectors: if(code==RowList::kChoice) { o_.lapTimes.sectors=picked; Fit(o_); Changed(); } break;
+        case Key::LapReferenceKey:
+            if(pressed) {
+                const int choice=ChooseFromMenu(std::vector<std::wstring>(std::begin(LapReferenceNames),std::end(LapReferenceNames)),o_.lapTimes.reference);
+                if(choice>=0) { o_.lapTimes.reference=choice; Changed(); }
+            }
+            break;
         case Key::TrafficBackground: if(code==RowList::kToggled) { o_.traffic.background=on; Fit(o_); Changed(); } break;
         case Key::TrafficFaster: if(code==RowList::kToggled) { o_.traffic.fasterOnly=on; Changed(); } break;
         case Key::TrafficCars:

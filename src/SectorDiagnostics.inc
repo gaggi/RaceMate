@@ -71,6 +71,13 @@ bool SectorDiagnostics(std::ostream& report) {
             ok=ColumnVisible(table,SectorsColumn) && ColumnWidth(table,SectorsColumn)==3*parts*(parts==3?54:62)
                 && Export(table.window,L"build\\qa\\sector-table-"+std::to_wstring(kind)+L"-"+std::to_wstring(parts)+L".bmp") && ok;
         }
+        // As gaps: to the class's best, red where off it; to yours, green where slower and red where faster.
+        auto signedIn=[&](COLORREF color){ return std::any_of(table.scene.begin(),table.scene.end(),[&](const DrawCommand& c){ return c.color==color && (c.text.rfind(L"+",0)==0 || c.text.rfind(L"\u2212",0)==0); }); };
+        table.table.sectorParts=1;
+        for(int gap:{1,2}) {
+            table.table.sectorGap=gap; Fit(table); InvalidateModel(); RefreshOverlay(table); UpdateWindow(table.window);
+            ok=signedIn(Ink::Red) && (gap==1 || signedIn(Ink::Green)) && Export(table.window,L"build\\qa\\sector-gap-"+std::to_wstring(kind)+L"-"+std::to_wstring(gap)+L".bmp") && ok;
+        }
         table.table=settings; table.place=placement; Fit(table);
     }
     app.preview=preview; Fit(map); refresh();

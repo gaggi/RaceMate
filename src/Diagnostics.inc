@@ -624,11 +624,17 @@ int RunDiagnostics() {
         laps.lapTimes={5,false,false,true}; Save(); laps.lapTimes={}; Load();
         lapsOk=laps.lapTimes.laps==5 && !laps.lapTimes.gap && !laps.lapTimes.stint && laps.lapTimes.best && OverlayWidth(laps)==LapTimesNarrow &&
             HeightWithTitle(laps)==32+5*LapTimesRow+LapTimesSummary+FooterHeight(laps) && lapsOk;
-        laps.lapTimes=savedLaps; laps.place.enabled=savedEnabled; Save(); UpdateOverlays();
+        // Sectors beside the laps, time over gap, against a reference chosen and stored.
+        laps.lapTimes={10,true,true,true,SectorTimesAndGaps,ReferenceSessionBest}; Fit(laps); UpdateOverlays();
+        const auto signedIn=[&](COLORREF color){ return std::any_of(laps.scene.begin(),laps.scene.end(),[&](const DrawCommand& c){ return c.color==color && (c.text.rfind(L"+",0)==0 || c.text.rfind(L"\u2212",0)==0); }); };
+        lapsOk=OverlayWidth(laps)==LapTimesWidth+3*LapSectorWidth && HeightWithTitle(laps)==32+10*LapTimesTallRow+LapTimesSummary+FooterHeight(laps)
+            && signedIn(Ink::Green) && signedIn(Ink::Red) && shows(Format(PreviewLaps().bestSectors[0],3),Ink::Purple) && Export(laps.window,L"build\\qa\\lap-times-sectors.bmp") && lapsOk;
+        Save(); laps.lapTimes={}; Load(); lapsOk=laps.lapTimes.sectors==SectorTimesAndGaps && laps.lapTimes.reference==ReferenceSessionBest && lapsOk;
+        laps.lapTimes=savedLaps; laps.place.enabled=savedEnabled; Fit(laps); Save(); UpdateOverlays();
         app.refuelSetAt=0; SendMessageW(app.main,WM_HOTKEY,7,0);
         lapsOk=app.refuelSetAt && app.refuelText.rfind(L"+",0)==0 && app.refuelText.size()>3 && RefuelNote()==L"pit menu: "+app.refuelText && lapsOk;
         app.refuelSetAt=0; UpdateOverlays();
-        report<<"Lap Times: newest first, best, caution and stint average, stored settings and size; the refuel shortcut and its note: "<<(lapsOk?"PASS":"FAIL")<<"\n"; allOk=lapsOk && allOk;
+        report<<"Lap Times: newest first, best, caution and stint average, sectors with gaps to a stored reference, stored settings and size; the refuel shortcut and its note: "<<(lapsOk?"PASS":"FAIL")<<"\n"; allOk=lapsOk && allOk;
     }
     {
         // Wheel buttons: one awaited is assigned beside the keys and stored with its device; pressed, it runs its

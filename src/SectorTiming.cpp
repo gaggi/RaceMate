@@ -117,6 +117,11 @@ double SectorTiming::Latest(int car,int sector,int part) const {
     const auto& c=cars_[car]; const int split=part<0?Count()*Parts+sector:sector*Parts+part;
     return c.laps[split]==(part<0?c.fullLap:c.miniLap)?c.recent[split]:-1;
 }
+double SectorTiming::ClassBest(int car,int sector,int part) const {
+    if(car<0 || car>=static_cast<int>(cars_.size()) || sector<0 || sector>=Count() || part>=Parts || part< -1 || cars_[car].classSlot<0) return -1;
+    const int split=part<0?Count()*Parts+sector:sector*Parts+part;
+    return fastest_[static_cast<size_t>(cars_[car].classSlot)*Published()+split];
+}
 SectorTiming::Pace SectorTiming::Status(int car,int sector,int part) const {
     const double value=Latest(car,sector,part);
     if(value<0) return Pace::Unknown;

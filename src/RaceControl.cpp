@@ -99,18 +99,36 @@ void EventRecorder::Update(const Session& s,const Frame& f) {
                 it=passes_.erase(it);
             } else ++it;
         }
-        for(const auto& a:s.drivers) for(const auto& b:s.drivers) {
-            if(a.index<0 || b.index<0 || a.index>=MaxCars || b.index>=MaxCars || a.index==b.index || a.classId!=b.classId) continue;
-            const auto& ca=f.cars[a.index]; const auto& cb=f.cars[b.index]; const auto& pa=samples_[a.index]; const auto& pb=samples_[b.index];
-            if(!pa.seen || !pb.seen || pa.pit || pb.pit || ca.pit || cb.pit || ca.surface!=3 || cb.surface!=3 || pa.surface!=3 || pb.surface!=3) continue;
-            const double da=ca.completed+ca.pct, db=cb.completed+cb.pct;
-            if(ca.completed<0 || cb.completed<0 || std::abs(da-db)>.15 || ca.position<=0 || cb.position<=0) continue;
-            if(pa.position==pb.position+1 && ca.position<cb.position && std::none_of(passes_.begin(),passes_.end(),[&](const Pass& p){return p.car==a.index && p.other==b.index;})) passes_.push_back({a.index,b.index,f.time});
+        // A pass is a car that was one place behind another in the same class and is now ahead of it. Only the cars
+        // one place ahead on the previous frame are candidates, listed by that place (CarIdx lists, in the drivers'
+        // order, so passes are found in the same order as by trying every pair).
+        std::array<int,MaxCars+1> firstAt; firstAt.fill(-1);
+        std::array<int,MaxCars> nextAt{}, driverOf; driverOf.fill(-1);
+        for(size_t i=s.drivers.size();i-->0;) {
+            const int index=s.drivers[i].index;
+            if(index<0 || index>=MaxCars) continue;
+            const int place=samples_[index].position;
+            if(place<0 || place>MaxCars || driverOf[index]>=0) continue;
+            driverOf[index]=static_cast<int>(i); nextAt[index]=firstAt[place]; firstAt[place]=index;
+        }
+        for(const auto& a:s.drivers) {
+            if(a.index<0 || a.index>=MaxCars) continue;
+            const int ahead=samples_[a.index].position-1;
+            if(ahead<0 || ahead>MaxCars) continue;
+            for(int k=firstAt[ahead];k>=0;k=nextAt[k]) {
+                const auto& b=s.drivers[driverOf[k]];
+                if(a.index==b.index || a.classId!=b.classId) continue;
+                const auto& ca=f.cars[a.index]; const auto& cb=f.cars[b.index]; const auto& pa=samples_[a.index]; const auto& pb=samples_[b.index];
+                if(!pa.seen || !pb.seen || pa.pit || pb.pit || ca.pit || cb.pit || ca.surface!=3 || cb.surface!=3 || pa.surface!=3 || pb.surface!=3) continue;
+                const double da=ca.completed+ca.pct, db=cb.completed+cb.pct;
+                if(ca.completed<0 || cb.completed<0 || std::abs(da-db)>.15 || ca.position<=0 || cb.position<=0) continue;
+                if(ca.position<cb.position && std::none_of(passes_.begin(),passes_.end(),[&](const Pass& p){return p.car==a.index && p.other==b.index;})) passes_.push_back({a.index,b.index,f.time});
+            }
         }
     } else passes_.clear();
     for(const auto& d:s.drivers) if(d.index>=0 && d.index<MaxCars) {
         const auto& car=f.cars[d.index]; auto& previous=samples_[d.index];
-        previous.seen=car.surface>=0 && car.pct>=0; previous.driver=d.name; previous.pit=car.pit; previous.surface=car.surface; previous.position=car.position;
+        previous.seen=car.surface>=0 && car.pct>=0; if(previous.driver!=d.name) previous.driver=d.name; previous.pit=car.pit; previous.surface=car.surface; previous.position=car.position;
         if(car.lap>=0) previous.liveLap=car.lap;
         previous.progress=car.completed>=0?car.completed+car.pct:(car.lap>=0?car.lap-1+car.pct:-1);
     }

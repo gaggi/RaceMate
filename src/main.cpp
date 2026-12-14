@@ -222,6 +222,7 @@ struct TableSettings {
     StandingsOptions standings; bool interval=false, laps=false, gained=false, progress=true, pitExit=false; // Standings.
     int pitExitAhead=2, pitExitBehind=2; // Cars shown around the pit exit row.
     int sectorParts=1; // Sector times: one column per SDK sector, or 3 mini-sectors each.
+    int sectorGap=0; // Sector times as times, as the gap to the class's best, or as the gap to yours.
     bool topSpeedSession=false; // Top speed: over the session instead of the last lap.
     // The class header in separate classes: cars, SOF, average iRating and the class's best lap.
     std::array<bool,4> classHeader{true,true,true,false};
@@ -260,9 +261,15 @@ constexpr int RadarWidth=180, RadarHeight=260;
 // faster classes only unless fasterOnly is off; transparent unless background.
 struct TrafficSettings { int gap=3, cars=1; bool fasterOnly=true, background=false; };
 constexpr int TrafficWidth=260, TrafficRow=38;
-// The Lap Times: how many of your last laps it lists, and what it shows besides each lap's time.
-struct LapTimesSettings { int laps=10; bool gap=true, stint=true, best=true; };
-constexpr int LapTimesRow=26, LapTimesSummary=48, LapTimesWidth=250, LapTimesNarrow=180;
+// The Lap Times: how many of your last laps it lists, and what it shows besides each lap's time. sectors: none,
+// their times, their gaps, or both; reference: what laps and sectors are compared with (LapReference).
+struct LapTimesSettings { int laps=10; bool gap=true, stint=true, best=true; int sectors=0, reference=ReferenceOwnBest; };
+enum LapSectorShow { SectorsOff, SectorTimes, SectorGaps, SectorTimesAndGaps };
+constexpr int LapTimesRow=26, LapTimesTallRow=40, LapTimesSummary=48, LapTimesWidth=250, LapTimesNarrow=180, LapSectorWidth=66;
+int LapRowHeight(const LapTimesSettings& l) { return l.sectors==SectorTimesAndGaps?LapTimesTallRow:LapTimesRow; }
+constexpr const wchar_t* LapReferenceNames[]={L"Your best lap",L"Class best",L"iRacing best lap",L"iRacing optimal lap",
+    L"iRacing session best",L"iRacing session optimal",L"iRacing last lap"};
+static_assert(std::size(LapReferenceNames)==ReferenceCount);
 constexpr int TrafficGaps[]={1,2,3,5};
 int TrafficGap(int seconds) { for(int choice:TrafficGaps) if(seconds<=choice) return choice; return 5; }
 int RadarRange(int metres) { return ((std::clamp(metres,10,40)+5)/10)*10; }
@@ -416,7 +423,7 @@ struct App {
     bool layoutsLive=false;
     std::vector<int> openLayoutGroups;
     Frame frame; Session session; TelemetryPump pump; FuelCalculator fuel;
-    EventRecorder events; PitHistory pitHistory; TopSpeeds topSpeeds; LapTimes lapTimes; PitLimiterVisibility pitVisibility; SetupDials setupDials;
+    EventRecorder events; PitHistory pitHistory; TopSpeeds topSpeeds; LapTimes lapTimes; ClassBests classBests; PitLimiterVisibility pitVisibility; SetupDials setupDials;
     std::wstring refuelText; ULONGLONG refuelSetAt=0; // The refuel shortcut's last result, shown for a moment.
     // The adjustment being made, and each dial's lowest and highest value seen in this car (CarPath), kept for its
     // next session: the Adjustments' steps.
@@ -655,7 +662,11 @@ int OverlayWidth(const Overlay& o) {
     if(o.kind==TrafficKind) return TrafficWidth;
     if(o.kind==AdjustmentsKind) return AdjustmentsWidth;
     if(o.kind==StreamCoverKind) return o.cover.width;
-    if(o.kind==LapTimesKind) return o.lapTimes.gap?LapTimesWidth:LapTimesNarrow;
+    if(o.kind==LapTimesKind) {
+        // A column per SDK sector beside the laps.
+        const int sectors=o.lapTimes.sectors?std::clamp(app.preview?3:static_cast<int>(app.session.sectors.size()),0,SectorTiming::MaxSectors):0;
+        return (o.lapTimes.gap?LapTimesWidth:LapTimesNarrow)+sectors*LapSectorWidth;
+    }
     return 365;
 }
 COLORREF TireTextColor(const Row& row) {
@@ -772,7 +783,7 @@ void ReadTable(const wchar_t* section,int kind,TableSettings& t) {
     t.classColors=ReadBool(section,L"ShowClassColor",true);
     t.brandLogo=ReadBool(section,L"ShowCarLogo",true); t.brandName=ReadBool(section,L"ShowCarName",true);
     t.gapSigns=ReadBool(section,L"ShowGapSigns",false);
-    t.sectorParts=ReadInt(section,L"SectorParts",1)==3?3:1;
+    t.sectorParts=ReadInt(section,L"SectorParts",1)==3?3:1; t.sectorGap=std::clamp(ReadInt(section,L"SectorGap",0),0,2);
     t.topSpeedSession=ReadBool(section,L"TopSpeedSession",false);
     t.driverFlags={ReadBool(section,L"ShowBlackFlag",true),ReadBool(section,L"ShowSlowdown",true),ReadBool(section,L"ShowRequiredRepairs",true)};
     t.showPosition=ReadBool(section,L"ShowPosition",true); t.showNumber=ReadBool(section,L"ShowNumber",true); t.showGap=ReadBool(section,L"ShowGap",true);
@@ -869,6 +880,7 @@ void ReadInstance(Overlay& o) {
     if(kind==LapTimesKind) {
         auto& l=o.lapTimes; l.laps=std::clamp(ReadInt(section.c_str(),L"Laps",10),3,LapTimes::Size);
         l.gap=ReadBool(section.c_str(),L"ShowGap",true); l.stint=ReadBool(section.c_str(),L"ShowStintAverage",true); l.best=ReadBool(section.c_str(),L"ShowBest",true);
+        l.sectors=std::clamp(ReadInt(section.c_str(),L"Sectors",SectorsOff),0,static_cast<int>(SectorTimesAndGaps)); l.reference=std::clamp(ReadInt(section.c_str(),L"Reference",ReferenceOwnBest),0,ReferenceCount-1);
     }
     if(kind==StreamCoverKind) {
         auto& c=o.cover; wchar_t image[MAX_PATH]{}; GetPrivateProfileStringW(section.c_str(),L"Picture",L"",image,MAX_PATH,app.config.c_str()); c.image=image;
@@ -1042,7 +1054,7 @@ void Save() {
             number(section,L"ShowPosition",t.showPosition); number(section,L"ShowNumber",t.showNumber); number(section,L"ShowGap",t.showGap);
             number(section,L"ShowBestLap",t.best); number(section,L"ShowLastLap",t.last);
             number(section,L"ShowDriver",t.showDriver); number(section,L"ShowStatus",t.showStatus); number(section,L"ShowTeamStatus",t.teamStatus); number(section,L"DriverNameFormat",t.nameFormat);
-            number(section,L"ShowColumnHeaders",t.columnHeaders); number(section,L"ShowGapSigns",t.gapSigns); number(section,L"SectorParts",t.sectorParts); number(section,L"TopSpeedSession",t.topSpeedSession);
+            number(section,L"ShowColumnHeaders",t.columnHeaders); number(section,L"ShowGapSigns",t.gapSigns); number(section,L"SectorParts",t.sectorParts); number(section,L"SectorGap",t.sectorGap); number(section,L"TopSpeedSession",t.topSpeedSession);
             number(section,L"ShowInterval",t.interval); number(section,L"GapDecimals",t.gapDecimals);
             if(o.kind==RelativeKind) {
                 number(section,L"Rows",t.rows); number(section,L"HideDriversInPit",t.hidePit);
@@ -1074,7 +1086,7 @@ void Save() {
             const auto& a=o.adjust; number(section,L"ShowTenths",a.tenths); number(section,L"InPlaceOf",a.replace); number(section,L"ShowPrevious",a.was); number(section,L"ShowTimer",a.timer);
             for(int g=0;g<static_cast<int>(a.groups.size());++g) number(section,(L"Group"+std::to_wstring(g)).c_str(),a.groups[g]);
         }
-        if(o.kind==LapTimesKind) { const auto& l=o.lapTimes; number(section,L"Laps",l.laps); number(section,L"ShowGap",l.gap); number(section,L"ShowStintAverage",l.stint); number(section,L"ShowBest",l.best); }
+        if(o.kind==LapTimesKind) { const auto& l=o.lapTimes; number(section,L"Laps",l.laps); number(section,L"ShowGap",l.gap); number(section,L"ShowStintAverage",l.stint); number(section,L"ShowBest",l.best); number(section,L"Sectors",l.sectors); number(section,L"Reference",l.reference); }
         if(o.kind==StreamCoverKind) { const auto& c=o.cover; write(section,L"Picture",c.image); number(section,L"Width",c.width); number(section,L"Height",c.height); number(section,L"FitPicture",c.fit); }
         if(o.kind==RadarKind) { const auto& r=o.radar; number(section,L"ShowBackground",r.background); number(section,L"AlwaysWhileDriving",r.always); number(section,L"ShowDistances",r.distances); number(section,L"Range",r.range); }
         if(o.kind==SideWarningKind) { number(section,L"ShowCarPosition",o.sideCar); number(section,L"BarsApart",o.sideApart); }
@@ -1287,6 +1299,9 @@ COLORREF Mix(COLORREF base,COLORREF ink,double alpha) {
     return RGB(channel(GetRValue(base),GetRValue(ink)),channel(GetGValue(base),GetGValue(ink)),channel(GetBValue(base),GetBValue(ink)));
 }
 // Litres with their sign: +10.8 L spare, −4.2 L missing.
+// Seconds faster (-) or slower (+), and its color: green faster, red slower.
+std::wstring SignedSeconds(double value,int decimals) { return std::isfinite(value)?(value>=0?L"+":L"\u2212")+Format(std::abs(value),decimals):std::wstring(L"\u2014"); }
+COLORREF GapInk(double value) { return !std::isfinite(value)?Ink::Muted:(value<-5e-4?Ink::Green:(value>5e-4?Ink::Red:Ink::Value)); }
 std::wstring SignedLitres(double value) { return std::isfinite(value)?(value>=0?L"+":L"\u2212")+Format(std::abs(value),1)+L" L":std::wstring(L"\u2014"); }
 // The pit window at the consumption the plan uses and the own pace, as the Fuel Calculator and the Stops Needed metric show it.
 // Writes a positive value, or removes the key.
@@ -1473,7 +1488,7 @@ int HeightWithTitle(const Overlay& o) {
     if(o.kind==TrafficKind) return 32+6+o.traffic.cars*TrafficRow;
     if(o.kind==AdjustmentsKind) return 32+AdjustmentsHeight;
     if(o.kind==StreamCoverKind) return 32+o.cover.height;
-    if(o.kind==LapTimesKind) return 32+o.lapTimes.laps*LapTimesRow+(o.lapTimes.stint || o.lapTimes.best?LapTimesSummary:0)+FooterHeight(o);
+    if(o.kind==LapTimesKind) return 32+o.lapTimes.laps*LapRowHeight(o.lapTimes)+(o.lapTimes.stint || o.lapTimes.best?LapTimesSummary:0)+FooterHeight(o);
     const auto& t=o.table;
     if(o.kind==RelativeKind) return TableRowsTop(o)+t.rows*27+FooterHeight(o);
     if(o.kind==StandingsKind) {
@@ -1725,7 +1740,18 @@ const AdjustmentSettings* AdjustmentInPlaceOf(const Overlay& o) {
 // The preview's laps: a stint since your stop on lap 4, laps of about 53.7 s, the best on lap 13.
 LapSummary PreviewLaps() {
     LapSummary s; const double times[]={53.902,53.611,54.884,53.725,53.412,53.688,53.804,53.590,53.951,53.677};
-    for(int i=0;i<10;++i) s.laps.push_back({9+i,times[i],i!=2,false,i==2,1});
+    const double splits[]={.34,.37,.29};
+    for(int i=0;i<10;++i) {
+        TimedLap lap{9+i,times[i],i!=2,false,i==2,1};
+        for(int k=0;k<3;++k) lap.sectors.push_back(times[i]*splits[k]+((i+k)%3-1)*.06);
+        for(int r=0;r<ReferenceCount;++r) {
+            lap.gap[r]=times[i]-53.55+r*.04;
+            for(int k=0;k<3;++k) lap.sectorGaps[r].push_back(lap.gap[r]/3+((i+k+r)%3-1)*.05);
+        }
+        s.laps.push_back(std::move(lap));
+    }
+    s.bestSectors.assign(3,-1);
+    for(const auto& lap:s.laps) for(int k=0;k<3;++k) if(lap.counted && (s.bestSectors[k]<0 || lap.sectors[k]<s.bestSectors[k])) s.bestSectors[k]=lap.sectors[k];
     s.stintLaps=13; s.stintAverage=53.734; s.best=53.412;
     return s;
 }
@@ -1993,7 +2019,22 @@ void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCo
                     const int count=SectorCount();
                     if(!count) label(L"No SDK splits",rect(x,y,inner,27),Ink::Muted,Small);
                     const int parts=o.table.sectorParts,step=parts==3?54:62;
-                    for(int i=0;i<count*parts;++i) label(Format(SectorColumnTime(r.driver.index,i,parts),2),rect(x+i*step,y,step-8,27),SectorColumnColor(r.driver.index,i,parts),SmallBold,DT_RIGHT);
+                    const int reference=ReferenceCar(app.frame);
+                    for(int i=0;i<count*parts;++i) {
+                        const double value=SectorColumnTime(r.driver.index,i,parts); const RECT box=rect(x+i*step,y,step-8,27);
+                        std::wstring text=Format(value,2); COLORREF ink=SectorColumnColor(r.driver.index,i,parts);
+                        if(value>0 && o.table.sectorGap==1) {
+                            // The class's best in purple; everyone else by how far off it.
+                            const double best=SectorColumnClassBest(r.driver.index,i,parts);
+                            if(best>0 && value>best+1e-6) { text=SignedSeconds(value-best,2); ink=Ink::Red; }
+                            else if(best>0) ink=RGB(205,100,255); // The class best, in its purple.
+                        } else if(value>0 && o.table.sectorGap==2 && r.driver.index!=reference) {
+                            // Against yours: green where they were slower, red where faster.
+                            const double mine=SectorColumnTime(reference,i,parts);
+                            if(mine>0) { text=SignedSeconds(value-mine,2); ink=value-mine>5e-4?Ink::Green:(value-mine<-5e-4?Ink::Red:Ink::Value); }
+                        }
+                        label(std::move(text),box,ink,SmallBold,DT_RIGHT);
+                    }
                     x+=w; continue;
                 }
                 RenderCell(id,r,o,cell);
@@ -2526,22 +2567,38 @@ void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCo
     } else if(o.kind==LapTimesKind) {
         // Newest first: the lap, its time and the gap to your best lap; laps that do not count in grey, with why.
         // Under them the average of the stint's counted laps and your best lap of the session.
-        const auto& t=o.lapTimes; const int W=OverlayWidth(o); int y=32;
+        const auto& t=o.lapTimes; const int W=OverlayWidth(o); int y=32; const int rowH=LapRowHeight(t);
         const LapSummary sum=app.preview?PreviewLaps():app.lapTimes.Summary();
+        const int sectors=t.sectors?(W-(t.gap?LapTimesWidth:LapTimesNarrow))/LapSectorWidth:0, sectorsLeft=(t.gap?LapTimesWidth:LapTimesNarrow)-16;
         const int count=std::min(t.laps,static_cast<int>(sum.laps.size()));
         if(!count) label(L"Your laps appear as you complete them",rect(16,y,W-32,LapTimesRow),Ink::Muted,Small);
         for(int i=0;i<count;++i) {
-            const auto& l=sum.laps[sum.laps.size()-1-i]; const int top=y+i*LapTimesRow;
+            const auto& l=sum.laps[sum.laps.size()-1-i]; const int top=y+i*rowH;
             if(i) fill(rect(16,top,W-32,1),Ink::Line);
             const bool best=l.counted && sum.best>0 && std::abs(l.time-sum.best)<1e-6;
-            label(L"L"+std::to_wstring(l.lap),rect(16,top,48,LapTimesRow),Ink::Label,Small);
-            label(Lap(l.time),rect(64,top,100,LapTimesRow),!l.counted?Ink::Muted:(best?Ink::Purple:white),Bold);
+            label(L"L"+std::to_wstring(l.lap),rect(16,top,48,rowH),Ink::Label,Small);
+            label(Lap(l.time),rect(64,top,100,rowH),!l.counted?Ink::Muted:(best?Ink::Purple:white),Bold);
             if(t.gap) {
-                std::wstring gap=l.pit?L"PIT":(l.caution?L"CAUTION":(!l.counted?L"":(best?L"BEST":(sum.best>0?L"+"+Format(l.time-sum.best,3):L""))));
-                label(std::move(gap),rect(W-16-80,top,80,LapTimesRow),!l.counted?Ink::Muted:(best?Ink::Purple:Ink::Value),Small,DT_RIGHT);
+                // Against the chosen reference; laps that do not count say why instead.
+                const double gap=l.gap[t.reference];
+                std::wstring text=l.pit?L"PIT":(l.caution?L"CAUTION":(l.interrupted?L"RESET":(std::isfinite(gap)?SignedSeconds(gap,3):L"")));
+                label(std::move(text),rect(sectorsLeft-80,top,80,rowH),!l.counted?Ink::Muted:GapInk(gap),Small,DT_RIGHT);
+            }
+            for(int k=0;k<sectors;++k) {
+                const double time=k<static_cast<int>(l.sectors.size())?l.sectors[k]:-1;
+                const auto& gaps=l.sectorGaps[t.reference]; const double gap=k<static_cast<int>(gaps.size())?gaps[k]:std::numeric_limits<double>::quiet_NaN();
+                const bool bestSector=l.counted && time>0 && k<static_cast<int>(sum.bestSectors.size()) && std::abs(time-sum.bestSectors[k])<1e-6;
+                const COLORREF timeInk=!l.counted || time<=0?Ink::Muted:(bestSector?Ink::Purple:white), gapInk=!l.counted?Ink::Muted:GapInk(gap);
+                const int left=sectorsLeft+k*LapSectorWidth+8, w=LapSectorWidth-8;
+                if(t.sectors==SectorTimes) label(Format(time,3),rect(left,top,w,rowH),timeInk,Small,DT_RIGHT);
+                else if(t.sectors==SectorGaps) label(SignedSeconds(gap,3),rect(left,top,w,rowH),gapInk,Small,DT_RIGHT);
+                else {
+                    label(Format(time,3),rect(left,top+3,w,18),timeInk,Small,DT_RIGHT);
+                    label(SignedSeconds(gap,3),rect(left,top+20,w,17),gapInk,Small,DT_RIGHT);
+                }
             }
         }
-        y+=t.laps*LapTimesRow;
+        y+=t.laps*rowH;
         if(t.stint || t.best) {
             fill(rect(0,y,W,1),Ink::Line);
             if(t.stint) {
@@ -3765,6 +3822,20 @@ void PollUpdates();
 constexpr UINT RefreshUiMessage=WM_APP+2, RemoveOverlayMessage=WM_APP+4; // lParam: the Overlay*
 // Posted by the telemetry thread when iRacing has a new frame.
 constexpr UINT TelemetryMessage=WM_APP+3;
+// Your class's best lap (iRacing's) and best sectors (observed), before this frame's own: the Lap Times compare with them.
+void UpdateClassBests() {
+    auto& b=app.classBests; b.lap=-1; b.sectors.assign(app.sectors.Count(),-1);
+    const int me=app.frame.player;
+    if(me<0 || me>=MaxCars) return;
+    int classId=-1;
+    for(const auto& d:app.session.drivers) if(d.index==me) classId=d.classId;
+    for(const auto& d:app.session.drivers) {
+        if(d.index<0 || d.index>=MaxCars || d.paceCar || d.spectator || d.classId!=classId) continue;
+        const double best=app.frame.cars[d.index].best;
+        if(best>0 && (b.lap<0 || best<b.lap)) b.lap=best;
+    }
+    for(int k=0;k<app.sectors.Count();++k) b.sectors[k]=app.sectors.ClassBest(me,k);
+}
 void ProcessFrame(bool connected) {
     if(!connected && app.sectors.Count()) app.sectors.Reset();
     if(!connected) app.passing.Update(app.session,Frame{});
@@ -3774,7 +3845,7 @@ void ProcessFrame(bool connected) {
         if(app.frame.time!=app.lastFrameTime) { app.lastFrameTime=app.frame.time; ++app.framesProcessed; }
         { ProfileScope p("analysis: pit history"); app.pitHistory.Update(app.session,app.frame); }
         { ProfileScope p("analysis: top speeds"); app.topSpeeds.Update(app.session,app.frame); }
-        { ProfileScope p("analysis: lap times"); app.lapTimes.Update(app.session,app.frame); }
+        { ProfileScope p("analysis: lap times"); UpdateClassBests(); app.lapTimes.Update(app.session,app.frame,&app.classBests); }
         // Always, about 2 us a frame: records stay complete when a sector view is opened mid-session.
         { ProfileScope p("analysis: sector timing"); app.sectors.Update(app.session,app.frame); }
         { ProfileScope p("analysis: passing times"); app.passing.Update(app.session,app.frame); LoadPaceProfiles(app.session); SavePaceProfiles(app.session); }

@@ -545,6 +545,70 @@ void LapTimesTests() {
     Require(times.Summary().laps.size()==static_cast<size_t>(LapTimes::Size) && times.Summary().stintLaps==14,"ten laps listed; the stint average counts all of the stint");
     f.session=2; times.Update(s,f); Require(times.Summary().laps.empty() && times.Summary().best<0,"a new session starts without laps");
 }
+// Sectors of your laps: timed between the frames around each split; against iRacing's delta (its change over the
+// sector), your best sectors and your class's as they stood before the lap.
+void LapTimesSectorTests() {
+    auto s=Race(); s.type="Practice"; s.sectors={{1,0},{2,.4},{3,.7}};
+    auto f=RacingFrame(); LapTimes times; f.flags=0; f.lastLap=-1; f.pit=false; f.inStall=false; f.lapPct=.9;
+    ClassBests classBests; classBests.lap=99; classBests.sectors={39.5,29,31};
+    // A lap of three sectors of the given seconds; iRacing's best-lap delta changes by the given seconds in each.
+    // iRacing reports the previous lap's time a few frames into this one.
+    auto lap=[&](std::array<double,3> seconds,std::array<double,3> deltas,double previous) {
+        const double starts[]={0,.4,.7,1}; double delta=0; int frame=0;
+        for(int k=0;k<3;++k) for(double t=.05;t<=seconds[k]+1e-9;t+=.05) {
+            f.time+=.05; f.lapPct=starts[k]+(starts[k+1]-starts[k])*t/seconds[k]; f.deltas[0]=delta+deltas[k]*t/seconds[k];
+            if(f.lapPct>=1-1e-9) { f.lapPct=0; ++f.lapCompleted; f.deltas[0]=0; }
+            if(++frame==3 && previous>0) f.lastLap=previous;
+            times.Update(s,f,&classBests);
+            if(t+.05>seconds[k]+1e-9) delta+=deltas[k];
+        }
+    };
+    times.Update(s,f,&classBests);
+    while(true) { f.time+=.05; f.lapPct+=.01; const bool line=f.lapPct>=1; if(line) { f.lapPct=0; ++f.lapCompleted; } times.Update(s,f,&classBests); if(line) break; }
+    lap({40,30,30},{-.12,-.09,-.09},0);
+    lap({39,30,30.5},{.05,0,.1},100.0);
+    for(int i=0;i<70;++i) { f.time+=.05; f.lapPct+=.0005; if(i==2) f.lastLap=99.5; times.Update(s,f,&classBests); }
+    const auto sum=times.Summary();
+    Require(sum.laps.size()>=2,"the laps with sectors are listed");
+    const auto& a=sum.laps[sum.laps.size()-2]; const auto& b=sum.laps.back();
+    Require(a.sectors.size()==3 && std::abs(a.sectors[0]-40)<.06 && std::abs(a.sectors[1]-30)<.06 && std::abs(a.sectors[2]-30)<.06,"each sector timed from split to split");
+    Require(std::abs(a.sectors[0]+a.sectors[1]+a.sectors[2]-100)<1e-6,"the last sector takes the rest of iRacing's lap time");
+    Require(std::abs(a.sectorGaps[ReferenceBestLap][0]+.12)<.01 && std::abs(a.sectorGaps[ReferenceBestLap][1]+.09)<.01 && std::abs(a.sectorGaps[ReferenceBestLap][2]+.09)<.01,"a sector against iRacing's reference: the delta's change over it");
+    Require(std::abs(a.gap[ReferenceBestLap]+.3)<.01,"the lap against iRacing's reference: the delta at the line");
+    Require(!std::isfinite(a.gap[ReferenceOwnBest]) && !std::isfinite(a.sectorGaps[ReferenceOwnBest][0]),"the first timed lap has no best of yours to compare with");
+    Require(std::abs(a.gap[ReferenceClassBest]-1)<1e-6 && std::abs(a.sectorGaps[ReferenceClassBest][1]-1)<.06 && std::abs(a.sectorGaps[ReferenceClassBest][2]+1)<.06,"against your class's best as it stood");
+    Require(std::abs(b.gap[ReferenceOwnBest]+.5)<1e-6 && std::abs(b.sectorGaps[ReferenceOwnBest][0]+1)<.06 && std::abs(b.sectorGaps[ReferenceOwnBest][2]-.5)<.06,"against your best lap and sectors before it");
+    Require(std::abs(sum.bestSectors[0]-39)<.06 && std::abs(sum.bestSectors[2]-30)<.06,"your best of each sector");
+    Require(!std::isfinite(a.sectorGaps[ReferenceOptimalLap][0]),"a reference iRacing marks invalid stays unknown");
+}
+// Interruptions lose no lap: an active reset running the clock back, a tow, a replay. The lap is listed with iRacing's
+// time, or without one, marked and not counted; the laps before it stay. Laps rewound leave the list.
+void LapTimesInterruptionTests() {
+    auto s=Race(); s.type="Practice"; auto f=RacingFrame(); LapTimes times; f.flags=0; f.lastLap=-1; f.pit=false; f.inStall=false;
+    auto drive=[&](double seconds) { for(double t=0;t<seconds;t+=.05) { f.time+=.05; times.Update(s,f); } };
+    auto line=[&](double exact) { ++f.lapCompleted; times.Update(s,f); for(int i=0;i<4;++i) { f.time+=.05; if(i==2 && exact>0) f.lastLap=exact; times.Update(s,f); } };
+    times.Update(s,f); drive(50); line(0);   // Joined mid-lap.
+    drive(100); line(100.1); drive(99); line(99.2); drive(10);
+    auto sum=times.Summary(); Require(sum.laps.size()==2 && std::abs(sum.best-99.2)<1e-9,"two laps before the interruptions");
+    // Active reset: the session clock runs back 20 s.
+    drive(40); f.time-=20; drive(60); line(101.5); drive(10);
+    sum=times.Summary();
+    Require(sum.laps.size()==3 && sum.laps[0].lap==sum.laps[1].lap-1,"time running back keeps the laps listed");
+    Require(sum.laps.back().interrupted && !sum.laps.back().counted && std::abs(sum.laps.back().time-101.5)<1e-9,"a reset lap shows iRacing's time, marked and not counted");
+    drive(90); line(99.0);
+    sum=times.Summary(); Require(sum.laps.size()==4 && sum.laps.back().counted && !sum.laps.back().interrupted && std::abs(sum.best-99.0)<1e-9,"the lap after a reset counts again");
+    // A tow: off the track, iRacing reports no time for the lap.
+    drive(30); f.onTrack=false; drive(5); f.onTrack=true; drive(60); line(0); drive(5);
+    sum=times.Summary(); Require(sum.laps.size()==5 && sum.laps.back().interrupted && sum.laps.back().time<0,"a lap without any time stays listed, without one");
+    // A replay watched mid-lap.
+    drive(30); f.replay=true; drive(10); f.replay=false; drive(60); line(100.4); drive(5);
+    sum=times.Summary(); Require(sum.laps.size()==6 && sum.laps.back().interrupted && std::abs(sum.laps.back().time-100.4)<1e-9,"a replay mid-lap loses no lap");
+    // An active reset back across the line: the lap rewound leaves the list and comes again.
+    const int last=sum.laps.back().lap;
+    drive(5); --f.lapCompleted; f.time-=10; drive(20); line(100.9); drive(5);
+    sum=times.Summary(); Require(sum.laps.size()==6 && sum.laps.back().lap==last && std::abs(sum.laps.back().time-100.9)<1e-9,"a lap rewound is listed once, with its new time");
+    Require(std::abs(sum.best-99.0)<1e-9,"interrupted laps never set the best lap");
+}
 // Top speeds from the track position: a whole lap's, none for a lap with a jump, the session's and your own car's.
 void TopSpeedTests() {
     auto s=Race(); s.trackMeters=4000; auto f=RacingFrame(); TopSpeeds speeds;
@@ -573,4 +637,4 @@ void SdkScaleTests() {
     RacePredictor predictor; const auto p=predictor.Predict(s,f);
     Near(p.finish.ownFinishIn,50,"SDK estimate divided by its class reference lap");
 }
-void PredictionTests() { SdkScaleTests(); TopSpeedTests(); LapTimesTests(); PitWindowTests(); TimedTests(); LeaderChangeTests(); CrossingInvariantTests(); LimitAndStateTests(); HistoryTests(); MulticlassEnduranceTests(); FuelForecastTests(); OpponentFuelTests(); }
+void PredictionTests() { SdkScaleTests(); TopSpeedTests(); LapTimesTests(); LapTimesInterruptionTests(); LapTimesSectorTests(); PitWindowTests(); TimedTests(); LeaderChangeTests(); CrossingInvariantTests(); LimitAndStateTests(); HistoryTests(); MulticlassEnduranceTests(); FuelForecastTests(); OpponentFuelTests(); }

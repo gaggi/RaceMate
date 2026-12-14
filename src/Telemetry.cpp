@@ -42,7 +42,10 @@ constexpr const char* VarNames[] = {
     "dcABS","dcTractionControl","dcTractionControl2","dcThrottleShape","dcFuelMixture","dcEngineBraking","IsGarageVisible","Brake","CarLeftRight",
     "dcPeakBrakeBias","dcTractionControl3","dcTractionControl4","dcEnginePower","dcBoostLevel","dcAntiRollFront","dcAntiRollRear",
     "dcWeightJackerLeft","dcWeightJackerRight","dcDiffEntry","dcDiffMiddle","dcDiffExit","dcMGUKDeployMode","dcMGUKDeployFixed","dcMGUKRegenGain",
-    "PlayerCarTeamIncidentCount"};
+    "PlayerCarTeamIncidentCount",
+    // iRacing's own spelling: "Lastl".
+    "LapDeltaToBestLap","LapDeltaToOptimalLap","LapDeltaToSessionBestLap","LapDeltaToSessionOptimalLap","LapDeltaToSessionLastlLap",
+    "LapDeltaToBestLap_OK","LapDeltaToOptimalLap_OK","LapDeltaToSessionBestLap_OK","LapDeltaToSessionOptimalLap_OK","LapDeltaToSessionLastlLap_OK"};
 static_assert(std::size(VarNames) == Telemetry::VarCount);
 }
 bool Telemetry::BuildVariables(const MemoryHeader& h) {
@@ -116,6 +119,9 @@ bool Telemetry::Read(Frame& f, Session& s) {
     next.lapsLeft=Value(SessionLapsRemainEx,Value(SessionLapsRemain,-1));
     next.lapCompleted=static_cast<int>(Value(LapCompleted,-1)); next.lapPct=Value(LapDistPct,0);
     next.lastLap=Value(LapLastLapTime,-1); next.bestLap=Value(LapBestLapTime,-1);
+    // The delta bar's references, each only while iRacing marks it valid.
+    for(int r=0;r<static_cast<int>(next.deltas.size());++r)
+        if(Value(static_cast<Var>(LapDeltaToBestLap_OK+r),0)!=0) next.deltas[r]=Value(static_cast<Var>(LapDeltaToBestLap+r),std::numeric_limits<double>::quiet_NaN());
     next.state=static_cast<int>(Value(SessionState,0)); next.flags=static_cast<unsigned>(Value(SessionFlags,0));
     // The car's count: in team races it goes on while a teammate drives, and it is what the limits count.
     const double team=Value(PlayerCarTeamIncidentCount,-1), incidents=team>=0?team:Value(PlayerCarMyIncidentCount,-1);

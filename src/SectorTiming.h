@@ -26,6 +26,8 @@ public:
     // Purple: fastest observed in the car's class this session. Splits with a pit visit, an off-track, an incident
     // or under caution are shown but never records: yellow.
     Pace Status(int car,int sector,int part=-1) const;
+    // The fastest of the car's class this session, counted splits only; -1 while none.
+    double ClassBest(int car,int sector,int part=-1) const;
     uint64_t Revision() const { return revision_; }
     uint64_t LayoutRevision() const { return layoutRevision_; }
     uint64_t RecordRevision() const { return recordRevision_; }
