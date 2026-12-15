@@ -21,7 +21,7 @@ private:
             // Circle and line need no SVG: for any track, and the line for wide monitors.
             static constexpr const wchar_t* names[]={L"Map",L"Circle",L"Line"};
             static constexpr const wchar_t* details[]={L"The official iRacing track drawing",L"Cars on a ring by lap position, 0 % at the top, clockwise; no download",L"Cars on a bar by lap position, for 21:9 and 32:9 monitors; no download"};
-            RowList::Row layout; layout.title=L"Drawing"; layout.detail=details[o_.map.layout]; layout.choices={std::begin(names),std::end(names)}; layout.choice=o_.map.layout; push(std::move(layout),LayoutKey);
+            RowList::Row layout; layout.title=L"Map type"; layout.detail=details[o_.map.layout]; layout.choices={std::begin(names),std::end(names)}; layout.choice=o_.map.layout; push(std::move(layout),LayoutKey);
         }
         toggle(L"White track",L"White with a black edge, readable over any background. Off: grey, as the panel.",o_.map.whiteTrack,WhiteTrackKey);
         toggle(L"Background and frame",L"Off: transparent map and cars only. Hides the frame, captions, header and footer; their settings are kept.",o_.map.background,Background);
@@ -34,11 +34,11 @@ private:
         toggle(L"Direction arrow",L"An arrow beside the track just past the line, in the driving direction, where there is room.",o_.map.directionArrow,DirectionKey);
         {
             static constexpr const wchar_t* texts[]={L"Car numbers",L"Position in class",L"Overall position"};
-            RowList::Row row; row.title=L"Text in markers"; row.toggle=o_.map.numbers?1:0; row.choices={L"Number",L"Class",L"Overall"}; row.choice=o_.map.markerText;
+            RowList::Row row; row.title=L"Marker labels"; row.toggle=o_.map.numbers?1:0; row.choices={L"Number",L"Class",L"Overall"}; row.choice=o_.map.markerText;
             row.detail=std::wstring(texts[o_.map.markerText])+L"  \u00B7  off for smaller dots. Cars use their class color; the car you drive or watch is yellow with a white ring.";
             push(std::move(row),Numbers);
         }
-        toggle(L"Own class only",L"Uses the class of your car, or the car you are watching.",o_.map.ownClass,OwnClass);
+        toggle(L"My class only",L"Uses the class of your car, or the car you are watching.",o_.map.ownClass,OwnClass);
         toggle(L"Cars in the pits",L"Hollow markers; on the drawn pit lane beside their lap position when Pit lane is on, else on the circuit.",o_.map.pit,Pit);
         toggle(L"Pit exit",L"A blue PIT ring where you would rejoin if you boxed now. Times under Settings, Pit stop estimate.",o_.map.pitExit,PitExitKey);
         toggle(L"Map info line",L"Under the map: track ID, where the drawing comes from and its refresh rate. With Background and frame only.",o_.map.details,Details);

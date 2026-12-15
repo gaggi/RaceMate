@@ -7,7 +7,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $captureRoot = Join-Path $repoRoot 'build/qa'
 $destinationRoot = Join-Path $repoRoot 'docs/images'
 # Each image: its source captures, side by side when there are several, and optionally the part of a
-# main-window capture it shows (x, y, width, height in capture pixels at 100 % scaling), without the
+# main-window capture it shows (x, y, width, height in pixels of the 1980 x 1140 capture), without the
 # sidebar and the preview banner around it.
 $images = [ordered]@{
     'main-overlays'         = @{ Sources = @('main-overlays') }
@@ -37,6 +37,8 @@ $images = [ordered]@{
     'race-control-sectors'  = @{ Sources = @('race-control-sectors-1') }
     'radar'                 = @{ Sources = @('radar') }
     'traffic'               = @{ Sources = @('traffic-panel') }
+    'driving-indicators'    = @{ Sources = @('indicators-dim') }
+    'wheelspin-settings'    = @{ Sources = @('wheelspin-settings'); Crop = @(634, 626, 1316, 356) }
     'side-warning'          = @{ Sources = @('side-warning-left') }
     'adjustments'           = @{ Sources = @('adjustments') }
     'lap-times'             = @{ Sources = @('lap-times') }

@@ -9,6 +9,79 @@
 #include <string_view>
 
 namespace rm {
+DrivingIndicators IndicatorTracker::Update(const Session& s, const Frame& f, const DrivingInputs& in, std::uint64_t now) {
+    const bool live=f.connected && f.onTrack && !f.replay && !f.garage && !f.inStall &&
+        f.player>=0 && f.player<MaxCars && !f.cars[f.player].towing;
+    if(!live) {
+        if(player_>=0) {
+            // A pit stop or a tow keeps the car and its gearing: keep the learned ratios so the
+            // first wheelspin on the out lap is not taken as the normal ratio of an unlearned gear.
+            const bool sameCar=f.connected && f.onTrack && !f.replay && !f.garage && f.player==player_ &&
+                f.session==session_ && s.key==key_;
+            const auto ratios=ratios_;
+            *this={};
+            if(sameCar) { ratios_=ratios; player_=f.player; session_=f.session; key_=s.key; time_=f.time; }
+        }
+        return {};
+    }
+    if(f.player!=player_ || f.session!=session_ || s.key!=key_ || f.time<time_ || f.time-time_>.5) {
+        *this={}; player_=f.player; session_=f.session; key_=s.key;
+    }
+    time_=f.time;
+    auto update=[now](IndicatorLamp& lamp, bool available, bool active) {
+        if(!available) { lamp={}; return; }
+        lamp.available=true; lamp.active=active;
+        if(active) lamp.lastOn=now; // Preserve short pulses across coalesced UI updates.
+    };
+    update(state_.abs,in.absActive>=0,in.absActive>0);
+
+    const auto& car=f.cars[f.player];
+    const bool motion=std::isfinite(in.forward) && std::isfinite(in.lateral) && std::isfinite(in.yawRate);
+    const bool engine=in.gear!=-2 && in.rpm>=0 && std::isfinite(in.rpm);
+    const bool available=!f.pit && !car.pit && car.speed>=0 && std::isfinite(car.speed) &&
+        in.throttle>=0 && in.throttle<=1 && (motion || engine);
+    const bool moving=available && car.speed>=7 && (in.gear==-2 || in.gear>0) && f.brake<.08 &&
+        !state_.abs.active && (in.clutch<0 || in.clutch>=.95);
+    const bool power=moving && in.throttle>=.25;
+    auto sustained=[&](bool candidate,double& since) {
+        if(!candidate) { since=-1; return false; }
+        if(since<0) since=f.time;
+        return f.time-since>=.03;
+    };
+    // Allow some body slip and the lateral velocity due to rotation around a point
+    // behind the sensor. Yaw alone is expected in a clean corner.
+    const bool sideways=power && motion && in.forward>5 &&
+        std::abs(in.lateral)>1.5*std::abs(in.yawRate)+std::max(.9,in.forward*(sliding_?.05:.07));
+    sliding_=sustained(sideways,slideSince_);
+
+    // Once the clutch is coupled, RPM / ground speed should be nearly constant
+    // in each gear. Establish a stable baseline, then reject upward spikes from it.
+    const int gear=moving && engine && in.rpm>500 && in.gear>0 && in.gear<int(ratios_.size()) ? in.gear : 0;
+    if(gear!=gear_) { gear_=gear; gearSince_=f.time; stableRatio_=0; spinSince_.fill(-1); }
+    double relativeRPM=0;
+    if(gear && f.time-gearSince_>=.2 && !sideways) {
+        const double ratio=in.rpm/car.speed;
+        auto& baseline=ratios_[gear];
+        if(power && baseline>0) relativeRPM=ratio/baseline;
+        if(std::abs(ratio-stableRatio_)>.015*stableRatio_) {
+            stableRatio_=ratio; ratioSince_=f.time;
+        } else if(relativeRPM<=1.+MinSpinPct*.01 && f.time-ratioSince_>=.15) {
+            if(!baseline || ratio<baseline*.97) baseline=ratio;
+            else if(ratio<baseline*1.03) baseline+=(ratio-baseline)*.02;
+        }
+    }
+    // Learn the transmission ratio once. Only the trigger and its 60% release
+    // threshold vary by setting. A lateral slide has the same trigger for all.
+    for(int i=0;i<SpinLevels;++i) {
+        auto& lamp=state_.slip[i];
+        const bool continuing=lamp.active && spinSince_[i]>=0;
+        const double threshold=(MinSpinPct+i)*.01*(continuing?.60:1.);
+        const bool spin=sustained(relativeRPM>1.+threshold,spinSince_[i]);
+        update(lamp,available,sliding_ || spin);
+    }
+    return state_;
+}
+
 namespace {
 std::string Trim(std::string_view v) {
     const auto a = v.find_first_not_of(" \t\r\n");
@@ -971,29 +1044,33 @@ void LapTimes::Update(const Session& s, const Frame& f, const ClassBests* classB
         starts_.clear(); bool valid=!s.sectors.empty() && s.sectors.front().start==0; double previous=-1;
         for(const auto& b:s.sectors) { valid=valid && std::isfinite(b.start) && b.start>previous && b.start<1; previous=b.start; }
         if(valid) for(const auto& b:s.sectors) starts_.push_back(b.start);
-        bestSectors_.assign(starts_.size(),-1); ClearSplits();
+        summary_.bestSectors.assign(starts_.size(),-1);
+        for(auto& h:history_) h.bestSectors.clear();
+        ClearSplits();
     }
     // Time running back (an active reset, a restart) or a replay: the lap underway can no longer be measured. The laps
     // listed stay; only a new session, driver or event clears them.
     if(f.replay || (time_>=0 && f.time<time_)) { anchored_=false; interrupted_=true; ClearSplits(); }
     time_=f.time;
     if(f.replay) { preStart_=-1; return; }
+    // Discard a pending crossing before a time from the rewound frame can be assigned to it.
+    if(f.onTrack && f.lapCompleted>=0 && f.lapCompleted<lap_) Rewind(f.lapCompleted);
     // iRacing's own time of the lap just completed arrives a moment after the line; until then the measured one.
-    if(pending_>=0) {
+    if(pending_) {
         if(f.lastLap>0 && std::abs(f.lastLap-pendingLast_)>1e-4) {
-            auto& lap=laps_[pending_]; lap.time=f.lastLap;
+            auto& lap=untimed_.lap>=0?untimed_:summary_.laps.back(); lap.time=f.lastLap;
             // The last sector takes the rest of iRacing's time when the others are known.
             double others=0; const int n=static_cast<int>(lap.sectors.size());
             for(int k=0;k+1<n;++k) others=lap.sectors[k]>0 && others>=0?others+lap.sectors[k]:-1;
             if(n>1 && others>0 && lap.sectors[n-1]>0 && lap.time-others>0) lap.sectors[n-1]=lap.time-others;
-            Finish(pending_);
+            Finish();
         }
-        else if(f.time-crossed_>ExactWait || f.time<crossed_) Finish(pending_);
+        else if(f.time-crossed_>ExactWait || f.time<crossed_) Finish();
     }
     const double previousLast=lastSeen_; lastSeen_=f.lastLap;
     if(!f.onTrack) { anchored_=false; interrupted_=true; preStart_=-1; ClearSplits(); return; } // A reset to the pits, a tow.
     const bool pitNow=f.pit || f.inStall;
-    if(inPit_ && !pitNow) { ++stint_; stintSum_=0; stintCount_=0; }
+    if(inPit_ && !pitNow) { ++stint_; stintSum_=0; summary_.stintLaps=0; summary_.stintAverage=-1; }
     inPit_=pitNow;
     if(s.type=="Race" && f.state>0 && f.state<4) { anchored_=false; preStart_=f.time; lap_=f.lapCompleted; ClearSplits(); return; } // Grid and formation.
     if(f.lapCompleted<0) { anchored_=false; ClearSplits(); return; }
@@ -1010,12 +1087,12 @@ void LapTimes::Update(const Session& s, const Frame& f, const ClassBests* classB
         // Joined mid-lap, or laps rewound or skipped: only iRacing can time the lap underway. Laps rewound are taken
         // off the list; they are driven again.
         const bool joined=lap_<0;
-        if(!joined && f.lapCompleted<lap_) Rewind(f.lapCompleted);
         if(joined) { dirty_=false; caution_=false; }
         interrupted_=!joined; anchored_=false; lap_=f.lapCompleted; ClearSplits();
     }
     if(!anchored_) {
-        const bool observedStart=s.type=="Race" && f.state==4 && f.lapCompleted==0 && preStart_>=0 && f.time-preStart_<=5;
+        const bool observedStart=s.type=="Race" && f.state==4 && f.lapCompleted==0 && preStart_>=0 && f.time>=preStart_ && f.time-preStart_<=5;
+        if(observedStart) interrupted_=dirty_=caution_=false;
         anchored_=true; partial_=!observedStart; start_=f.time; preStart_=-1;
     }
     dirty_=dirty_ || pitNow; caution_=caution_ || neutralized;
@@ -1040,7 +1117,7 @@ void LapTimes::Split(const Frame& f, const ClassBests* classBests) {
                 const double d0=previousDeltas_[r], d1=f.deltas[r];
                 splitDeltas_[r][k]=std::isfinite(d0) && std::isfinite(d1)?d0+(d1-d0)*share:std::numeric_limits<double>::quiet_NaN();
             }
-            classSplits_[k-1]=classBests && k-1<static_cast<int>(classBests->sectors.size())?classBests->sectors[k-1]:-1;
+            classSplits_[k-1]=classBests?classBests->Sector(k-1):-1;
         }
         // The deltas just before the line: the lap's own against each reference.
         if(p1>=(n?starts_.back():.5)) endDeltas_=f.deltas;
@@ -1048,7 +1125,7 @@ void LapTimes::Split(const Frame& f, const ClassBests* classBests) {
     previousPct_=p1; previousTime_=f.time; previousDeltas_=f.deltas;
 }
 void LapTimes::Record(const Frame& f, int lap, double previousLast, const ClassBests* classBests) {
-    if(pending_>=0) Finish(pending_);
+    if(pending_) Finish();
     const bool measured=anchored_ && !partial_ && f.time-start_>5;
     TimedLap row{lap,measured?f.time-start_:-1,!dirty_ && !caution_ && !interrupted_,dirty_,caution_,stint_,interrupted_};
     const int n=static_cast<int>(starts_.size()); const double none=std::numeric_limits<double>::quiet_NaN();
@@ -1064,53 +1141,65 @@ void LapTimes::Record(const Frame& f, int lap, double previousLast, const ClassB
             for(int k=0;k<n;++k) if(row.sectors[k]>0) gaps[k]=delta(k+1)-delta(k);
         }
         pendingClass_=classSplits_;
-        if(classBests && n-1<static_cast<int>(classBests->sectors.size())) pendingClass_[n-1]=classBests->sectors[n-1];
+        if(classBests) pendingClass_[n-1]=classBests->Sector(n-1);
     } else pendingClass_.clear();
     if(!interrupted_) for(int r=0;r<Deltas;++r) row.gap[FirstDeltaReference+r]=endDeltas_[r];
-    pendingClassLap_=classBests?classBests->lap:-1;
-    laps_[cursor_]=std::move(row);
-    pending_=cursor_; pendingLast_=previousLast; crossed_=f.time;
-    cursor_=(cursor_+1)%Size; count_=std::min(Size,count_+1);
+    pendingClassLap_=classBests?classBests->Lap():-1;
+    if(row.time<=0 && !row.interrupted) untimed_=std::move(row);
+    else Append(std::move(row));
+    pending_=true; pendingLast_=previousLast; crossed_=f.time;
+    history_.push_back({lap,stint_,summary_.stintLaps,stintSum_,summary_.best,summary_.bestSectors,inPit_});
+}
+void LapTimes::Append(TimedLap row) {
+    auto& rows=summary_.laps;
+    if(rows.size()==Size) rows.erase(rows.begin());
+    rows.push_back(std::move(row));
 }
 void LapTimes::Rewind(int lap) {
-    while(count_>0) {
-        const int last=(cursor_+Size-1)%Size;
-        if(laps_[last].lap<=lap) break;
-        if(pending_==last) pending_=-1;
-        cursor_=last; --count_;
+    pending_=false; untimed_={}; dirty_=caution_=false;
+    while(!summary_.laps.empty() && summary_.laps.back().lap>lap) summary_.laps.pop_back();
+    while(!history_.empty() && history_.back().lap>lap) history_.pop_back();
+    if(history_.empty()) {
+        stint_=0; inPit_=false; stintSum_=0; summary_.stintLaps=0; summary_.stintAverage=summary_.best=-1;
+        summary_.bestSectors.assign(starts_.size(),-1);
+        return;
     }
+    const auto& h=history_.back();
+    stint_=h.stint; inPit_=h.pit; stintSum_=h.sum; summary_.stintLaps=h.count;
+    summary_.stintAverage=h.count?h.sum/h.count:-1; summary_.best=h.best;
+    if(h.bestSectors.size()==starts_.size()) summary_.bestSectors=h.bestSectors;
+    else summary_.bestSectors.assign(starts_.size(),-1);
 }
 // The lap's time is final: against your best and your class's as they stood before it; then it may set them.
-void LapTimes::Finish(int index) {
-    auto& lap=laps_[index]; pending_=-1;
-    // A lap neither measured nor timed by iRacing: listed without a time when interrupted, else (the lap joined
-    // mid-way) left out.
-    if(lap.time<=0 && !lap.interrupted) { if(index==(cursor_+Size-1)%Size) { cursor_=index; --count_; } return; }
+void LapTimes::Finish() {
+    pending_=false;
+    if(untimed_.lap>=0) {
+        if(untimed_.time<=0) { untimed_={}; return; }
+        Append(std::move(untimed_)); untimed_={};
+    }
+    auto& lap=summary_.laps.back();
+    auto& bestSectors=summary_.bestSectors;
     const double none=std::numeric_limits<double>::quiet_NaN(); const int n=static_cast<int>(lap.sectors.size());
     if(lap.time>0) {
-        lap.gap[ReferenceOwnBest]=best_>0?lap.time-best_:none;
+        lap.gap[ReferenceOwnBest]=summary_.best>0?lap.time-summary_.best:none;
         lap.gap[ReferenceClassBest]=pendingClassLap_>0?lap.time-pendingClassLap_:none;
     }
     auto& own=lap.sectorGaps[ReferenceOwnBest]; auto& cls=lap.sectorGaps[ReferenceClassBest]; own.assign(n,none); cls.assign(n,none);
     for(int k=0;k<n;++k) {
         if(lap.sectors[k]<=0) continue;
-        if(k<static_cast<int>(bestSectors_.size()) && bestSectors_[k]>0) own[k]=lap.sectors[k]-bestSectors_[k];
+        if(k<static_cast<int>(bestSectors.size()) && bestSectors[k]>0) own[k]=lap.sectors[k]-bestSectors[k];
         if(k<static_cast<int>(pendingClass_.size()) && pendingClass_[k]>0) cls[k]=lap.sectors[k]-pendingClass_[k];
-        if(lap.counted && k<static_cast<int>(bestSectors_.size()) && (bestSectors_[k]<0 || lap.sectors[k]<bestSectors_[k])) bestSectors_[k]=lap.sectors[k];
+        if(lap.counted && k<static_cast<int>(bestSectors.size()) && (bestSectors[k]<0 || lap.sectors[k]<bestSectors[k])) bestSectors[k]=lap.sectors[k];
     }
     if(!lap.counted || lap.time<=0) return;
-    if(lap.stint==stint_) { stintSum_+=lap.time; ++stintCount_; }
-    best_=best_<0?lap.time:std::min(best_,lap.time);
-}
-LapSummary LapTimes::Summary() const {
-    LapSummary s;
-    for(int i=0;i<count_;++i) {
-        // A lap just completed without a time yet, joined mid-way, waits for iRacing's.
-        const auto& lap=laps_[(cursor_+Size-count_+i)%Size];
-        if(lap.time>0 || lap.interrupted) s.laps.push_back(lap);
+    // The exact time may arrive after leaving the pits. Update the stint at the line.
+    auto& h=history_.back();
+    h.sum+=lap.time; ++h.count;
+    if(lap.stint==stint_) {
+        stintSum_=h.sum; summary_.stintLaps=h.count; summary_.stintAverage=h.sum/h.count;
     }
-    s.stintLaps=stintCount_; s.stintAverage=stintCount_?stintSum_/stintCount_:-1; s.best=best_; s.bestSectors=bestSectors_;
-    return s;
+    h.best=summary_.best=summary_.best<0?lap.time:std::min(summary_.best,lap.time);
+    h.bestSectors=bestSectors;
 }
 PitWindow CalculatePitWindow(const Session& s,const Frame& f,double distance,double burn,double pace,double reserveLaps) {
     PitWindow window;

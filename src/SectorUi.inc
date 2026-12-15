@@ -49,6 +49,12 @@ std::wstring SectorColumnTitle(int i,int parts) {
 double SectorColumnTime(int car,int i,int parts) { return parts==3?SectorDuration(car,i/3,i%3):SectorDuration(car,i); }
 double SectorColumnClassBest(int car,int i,int parts) { return parts==3?SectorClassBest(car,i/3,i%3):SectorClassBest(car,i); }
 COLORREF SectorColumnColor(int car,int i,int parts) { return parts==3?SectorPaceColor(car,i/3,i%3):SectorPaceColor(car,i); }
+void ApplyClassGap(double value,double best,bool preview,std::wstring& text,COLORREF& ink) {
+    if(best<=0) return;
+    if(value>best+1e-6) { text=SignedSeconds(value-best,2); ink=Ink::Red; }
+    // Live: keep the timing model's colour. A quicker or tied off-track split is still uncounted.
+    else if(preview) ink=RGB(205,100,255);
+}
 const std::wstring& SectorMapCaption() {
     static const std::wstring text=L"Green: PB · Purple: class best · Yellow: slower";
     return text;

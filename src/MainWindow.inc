@@ -67,6 +67,7 @@ void CreateUiFonts() {
     ui.text=CreateFontW(-MulDiv(9,dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
     ui.heading=CreateFontW(-MulDiv(10,dpi,72),0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
 }
+bool HasOverlayList(Page page) { return page==Page::Overlay || page==Page::Overlays; }
 // Sizes in DIPs, see the layout table in LaunchMate's docs/ui-design.md.
 void LayoutMain() {
     if(!ui.title) return;
@@ -76,13 +77,14 @@ void LayoutMain() {
     // Narrow enough for 1366 x 768 at 125 %.
     constexpr int nav=152, margin=16, pane=240;
     // An overlay's page and the layouts have the overlay list beside them, the full height under the banner.
-    const bool listed=ui.pane && IsWindowVisible(ui.pane);
+    // At startup and in the tray IsWindowVisible is false for every child.
+    const bool listed=HasOverlayList(ui.page);
     const int left=nav+margin+(listed?pane+margin:0), content=width-left-margin;
     place(ui.nav.Handle(),0,0,nav,height);
     if(listed) place(ui.pane,nav+margin,92,pane,height-92-20);
     place(ui.status.Handle(),nav+margin,20,width-nav-2*margin,56);
     // An overlay's page has only its name above it, no hint.
-    const int top=IsWindowVisible(ui.hint)?148:128;
+    const int top=listed?128:148;
     place(ui.title,left,92,content,24);
     place(ui.hint,left,116,content,20);
     place(ui.host.Handle(),left,top,content,height-top-20);
@@ -105,7 +107,7 @@ void ShowPage(Page page,Overlay* overlay=nullptr) {
         SetWindowTextW(ui.hint,page==Page::Settings?L"Startup, update rates, fuel and pit stop estimates, shortcuts and updates.":L"");
     }
     // Beside the list a page has only its name above it.
-    const bool listed=page==Page::Overlay || page==Page::Overlays;
+    const bool listed=HasOverlayList(page);
     ShowWindow(ui.hint,listed?SW_HIDE:SW_SHOW);
     if(ui.pane) { ShowWindow(ui.pane,listed?SW_SHOW:SW_HIDE); if(listed) SendMessageW(ui.pane,WM_COMMAND,MAKEWPARAM(PageRefreshId,0),0); }
     UpdateOverlays(); // The edited overlay's border follows the page.
@@ -383,6 +385,7 @@ void CopyColumns(const Overlay& from,Overlay& to) {
     t.driverColumns=f.driverColumns; t.extraColumns=f.extraColumns; t.driverShortView=f.driverShortView; t.driverFlags=f.driverFlags;
     t.showPosition=f.showPosition; t.showNumber=f.showNumber; t.showGap=f.showGap; t.showDriver=f.showDriver; t.showStatus=f.showStatus; t.teamStatus=f.teamStatus; t.nameFormat=f.nameFormat; t.columnHeaders=f.columnHeaders;
     t.classColors=f.classColors; t.brandLogo=f.brandLogo; t.brandName=f.brandName; t.gapSigns=f.gapSigns; t.interval=f.interval; t.sectorParts=f.sectorParts;
+    t.sectorGap=f.sectorGap; t.topSpeedSession=f.topSpeedSession;
     if(from.kind==to.kind) { t.best=f.best; t.last=f.last; }
     if(from.kind==to.kind && to.kind==RelativeKind) t.classPositions=f.classPositions;
     if(from.kind==to.kind && to.kind==StandingsKind) { t.laps=f.laps; t.gained=f.gained; }

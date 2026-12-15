@@ -32,6 +32,8 @@ struct Geometry {
     Point At(double fraction, int directionOverride=0, double offset=0) const;
     // Direction of travel at this lap fraction in radians, clockwise from the top of the map; NaN without a direction.
     double Heading(double fraction) const;
+    // Independent route for the worker. FitStart on it yields an absolute start, even after a direction change.
+    Geometry CalibrationRoute() const;
     // The pit-lane drawing as outlines; a car in the pits is placed on the nearest of their edges to its lap position.
     std::vector<std::vector<Point>> pitPaths;
     // The nearest point of the drawn pit lane to the track at this lap fraction; the track point where the pit lane is far away.

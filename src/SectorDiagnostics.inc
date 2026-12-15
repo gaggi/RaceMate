@@ -60,6 +60,12 @@ bool SectorDiagnostics(std::ostream& report) {
     if(!wasOpen) CloseRaceControl();
     Fit(map); refresh();
     // Both overlays use the same latest-split model; no duplicate timekeeping per table.
+    // A faster or tied uncounted split keeps its live status even in class-gap mode.
+    for(double value:{45.,50.}) {
+        auto text=Format(value,2); COLORREF ink=Ink::Yellow;
+        ApplyClassGap(value,50,false,text,ink);
+        ok=ink==Ink::Yellow && text==Format(value,2) && ok;
+    }
     for(int kind:{RelativeKind,StandingsKind}) {
         auto& table=First(kind); const auto settings=table.table; const auto placement=table.place;
         table.table.extraColumns[SectorsColumn-BrandColumn]=true;

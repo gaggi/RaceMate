@@ -8,6 +8,8 @@
 struct RefreshLog { std::vector<double> at, age; };
 std::array<RefreshLog,OverlayCount> liveLog;
 bool liveLogging=false;
+std::array<int,2> lampPulses{};
+std::array<bool,2> lampOn{};
 double QpcSeconds() { LARGE_INTEGER now{},frequency{}; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&frequency); return static_cast<double>(now.QuadPart)/frequency.QuadPart; }
 ULONG64 ProcessCycles() { ULONG64 cycles=0; QueryProcessCycleTime(GetCurrentProcess(),&cycles); return cycles; }
 ULONG64 MainThreadCycles() { ULONG64 cycles=0; QueryThreadCycleTime(GetCurrentThread(),&cycles); return cycles; }
@@ -33,12 +35,18 @@ int RunLiveBenchmark() {
     for(auto& o:app.overlays) {
         o.place.enabled=o.number==1;
         if(o.kind==RelativeKind) o.place.rate=15;
+        if(o.kind==IndicatorsKind) { o.indicators={}; o.indicators.always=true; }
         if(o.kind==TrackMapKind) { o.place.rate=20; o.map.layout=CircleLayout; }
         Fit(o);
     }
     app.preview=false; app.hidden=false; app.edit=false;
     app.refreshHook=[](const Overlay& o) {
         if(!liveLogging || o.number!=1) return;
+        if(o.kind==IndicatorsKind) for(int i=0;i<2;++i) {
+            const bool lit=o.paintedLevels[i]==100;
+            if(lit && !lampOn[i]) ++lampPulses[i];
+            lampOn[i]=lit;
+        }
         const double now=QpcSeconds(); liveLog[o.kind].at.push_back(now); liveLog[o.kind].age.push_back(app.frame.connected?now-app.frame.time:-1);
     };
     profiler.on=true; profiler.autoWrite=false;
@@ -70,6 +78,10 @@ int RunLiveBenchmark() {
     report<<"Overlay           rate  refreshes/s  interval ms: wanted  mean   sd    min    max   within 4 ms   data age ms: mean   max\n";
     for(const auto& o:app.overlays) {
         if(o.number!=1 || !o.place.enabled) continue;
+        if(o.kind==IndicatorsKind) {
+            report<<"Driving Indicators on change: "<<lampPulses[0]<<" ABS, "<<lampPulses[1]<<" SLIP pulses (3 ABS and 6 SLIP expected in 30 s)\n";
+            continue;
+        }
         const auto& log=liveLog[o.kind]; const int rate=RefreshRate(o); const double wanted=1000.0/rate;
         if(log.at.empty()) continue;
         std::vector<double> gaps; for(size_t i=1;i<log.at.size();++i) gaps.push_back((log.at[i]-log.at[i-1])*1000);

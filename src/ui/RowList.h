@@ -112,6 +112,7 @@ public:
         // Rows with the same nonzero group can be reordered by dragging; draggable says whether this one can be picked up.
         int dragGroup{};
         bool draggable{true};
+        HFONT detailFont{}; // Optional borrowed font for a sample in the detail line.
         bool operator==(const Row&) const = default;
     };
 
@@ -767,7 +768,9 @@ private:
         if (!row.detail.empty())
         {
             SetTextColor(dc, UiTheme::Colors.muted);
+            if (row.detailFont) SelectObject(dc, row.detailFont);
             DrawTextW(dc, row.detail.c_str(), -1, &detail, DT_TOP | DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            if (row.detailFont) SelectObject(dc, textFont_);
         }
 
         if (!row.pill.empty())

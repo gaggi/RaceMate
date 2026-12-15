@@ -2,6 +2,36 @@
 101 ICON "rm64.ico"
 // Car brand logos, made by generate-brand-logos.ps1; src/BrandLogos.inc lists the cells.
 102 RCDATA "brand-logos.png"
+// Private overlay fonts and their original SIL Open Font License notices.
+201 RCDATA "fonts/robotocondensed/RobotoCondensed.ttf"
+202 RCDATA "fonts/rajdhani/Rajdhani-Regular.ttf"
+203 RCDATA "fonts/rajdhani/Rajdhani-Bold.ttf"
+204 RCDATA "fonts/barlowcondensed/BarlowCondensed-Regular.ttf"
+205 RCDATA "fonts/barlowcondensed/BarlowCondensed-Bold.ttf"
+211 RCDATA "fonts/robotocondensed/OFL.txt"
+212 RCDATA "fonts/rajdhani/OFL.txt"
+213 RCDATA "fonts/barlowcondensed/OFL.txt"
+220 DIALOGEX 0, 0, 370, 238
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "RaceMate - Font licenses"
+FONT 9, "Segoe UI"
+BEGIN
+    EDITTEXT 221, 8, 8, 354, 201, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON "Close", IDOK, 304, 215, 58, 15
+END
+230 DIALOGEX 0, 0, 304, 278
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "RaceMate - More fonts"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "&Search installed fonts", -1, 10, 9, 280, 11
+    EDITTEXT 231, 10, 22, 284, 16, ES_AUTOHSCROLL | WS_TABSTOP
+    LISTBOX 232, 10, 43, 284, 122, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Preview", 233, 10, 171, 284, 11
+    CONTROL "", 234, "STATIC", SS_OWNERDRAW, 10, 185, 284, 56
+    DEFPUSHBUTTON "Use font", IDOK, 165, 250, 63, 18
+    PUSHBUTTON "Cancel", IDCANCEL, 233, 250, 61, 18
+END
 1 RT_MANIFEST "app.manifest"
 // The version comes from project() in CMakeLists.txt.
 1 VERSIONINFO

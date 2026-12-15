@@ -327,12 +327,17 @@ StartFit FitShift(const Geometry& g,const std::vector<Point>& headings) {
     return fit;
 }
 }
+Geometry Geometry::CalibrationRoute() const {
+    Geometry g;
+    g.route=route; g.distances=distances; g.length=length; g.start=start; g.direction=direction;
+    return g;
+}
 StartFit FitStart(const Geometry& g,const std::vector<Point>& headings,bool tryReverse) {
     if(!tryReverse) { StartFit fit=FitShift(g,headings); fit.directionFound=false; return fit; }
     // Both ways around the drawing: driven the wrong way, no shift and turn lines the headings up, not even on an
     // oval, whose start stays unresolved while its direction is clear.
     // Only the path along which cars move, not the drawing's layers.
-    Geometry forward; forward.route=g.route; forward.distances=g.distances; forward.length=g.length; forward.start=g.start; forward.shift=g.shift;
+    Geometry forward=g.CalibrationRoute(); forward.shift=g.shift;
     forward.direction=g.direction?g.direction:1; Geometry reverse=forward; reverse.direction=-forward.direction;
     const StartFit a=FitShift(forward,headings), b=FitShift(reverse,headings);
     StartFit fit=b.agreement>a.agreement?b:a; const double other=b.agreement>a.agreement?a.agreement:b.agreement;

@@ -4,7 +4,7 @@ class TablePage : public PageWindow {
 public:
     explicit TablePage(Overlay& o) : PageWindow(ui.heading,ui.text), o_(o) {}
 private:
-    enum class Key { None, Window, Rounded, Rows, GapDecimals, GapSigns, HidePit, Leaders, Ahead, Behind, OtherClassRows, ClassHeader, ClassView, OwnClass, LiveGaps, UntimedOrder, ClassColors, LapColors, Progress, PitExit, PitAhead, PitBehind, Column, Header, Footer, ColumnHeadings, CopyColumns };
+    enum class Key { None, Window, Rounded, Rows, GapDecimals, GapSigns, HidePit, Leaders, Ahead, Behind, OtherClassRows, ClassHeader, ClassView, OwnClass, LiveGaps, UntimedOrder, ClassColors, Badges, LapColors, Progress, PitExit, PitAhead, PitBehind, Column, Header, Footer, ColumnHeadings, CopyColumns };
     static constexpr int ListId=100, ClassHeaderEditId=240, NameFormatEditId=201, FlagEditId=202, StatusEditId=218, ShortViewEditId=205, SlotEditId=206, BrandLogoEditId=213, BrandNameEditId=214, PositionEditId=230, SectorPartsEditId=219, TopSpeedEditId=220, SectorGapEditId=221, TeamStatusEditId=222;
     struct ColumnText { const wchar_t* name; const wchar_t* detail; };
     static constexpr ColumnText ColumnTexts[]={
@@ -33,7 +33,7 @@ private:
     }
     void OnSize(int width,int height) override { Place(list_.Handle(),0,0,width,height); }
 
-    bool HasOptions(int id) const { return (id==PositionColumn && o_.kind==RelativeKind) || id==DriverColumn || id==LicenseColumn || id==IRatingColumn || id==CombinedRatingColumn || id==BrandColumn || id==SectorsColumn || id==TopSpeedColumn || id==TeamColumn; }
+    bool HasOptions(int id) const { return (id==PositionColumn && o_.kind==RelativeKind) || id==DriverColumn || id==LicenseColumn || id==IRatingColumn || id==CombinedRatingColumn || id==BrandColumn || id==SectorsColumn || id==TopSpeedColumn; }
     // Short views: License, iRating, Safety and iRating.
     static int ShortViewIndex(int id) { return id==CombinedRatingColumn?2:id-LicenseColumn; }
     std::wstring ColumnDetail(int id) const {
@@ -43,7 +43,6 @@ private:
             // With the status badge after the name, which is part of the driver's column here.
             std::wstring text=std::wstring(NameFormats[o_.table.nameFormat])+L"  \u00B7  ";
             if(!o_.table.showStatus) return text+L"no status badge";
-            if(TeamBadge(o_)) return text+L"badge after the team name";
             text+=L"badge: PIT, TOW, OUT";
             for(int i=0;i<3;++i) if(o_.table.driverFlags[i]) text+=std::wstring(L", ")+FlagNames[i];
             return text;
@@ -118,7 +117,7 @@ private:
             for(int i=0;i<4;++i) if(o_.table.classHeader[i]) shown+=(shown.empty()?L"":L", ")+std::wstring(ClassHeaderNames[i]);
             head.detail=L"Class name on its color"+(shown.empty()?std::wstring():L"  ·  "+shown);
             expandable(head,Key::ClassHeader,-1,48); push(std::move(head),Key::ClassHeader);
-            RowList::Row own; own.title=L"Only my class"; own.detail=L"Your class, or the class of the car you watch."; own.toggle=standings.ownClass?1:0;
+            RowList::Row own; own.title=L"My class only"; own.detail=L"Your class, or the class of the car you watch."; own.toggle=standings.ownClass?1:0;
             push(std::move(own),Key::OwnClass);
             RowList::Row live; live.title=L"Live positions and gaps"; live.detail=L"Updated all lap long from where the cars are on track, estimated. Off: only when they cross the line."; live.toggle=standings.liveGaps?1:0;
             push(std::move(live),Key::LiveGaps);
@@ -131,6 +130,12 @@ private:
             push(std::move(untimed),Key::UntimedOrder);
         }
         header(L"Markings");
+        RowList::Row badges; badges.title=L"Status badges";
+        badges.detail=o_.table.showStatus?(o_.table.teamStatus?L"Driver and team names":L"Driver name"):(o_.table.teamStatus?L"Team name":L"Off");
+        if(o_.table.showStatus || o_.table.teamStatus) badges.detail+=L"  ·  PIT, TOW, OUT and selected flags";
+        if((o_.table.showStatus && !o_.table.showDriver) || (o_.table.teamStatus && !ColumnVisible(o_,TeamColumn)))
+            badges.detail+=L"  ·  Only visible columns show badges";
+        expandable(badges,Key::Badges,-1,80); push(std::move(badges),Key::Badges);
         RowList::Row classColors; classColors.title=L"Class colors"; classColors.detail=L"Stripe on the left and the car number on the class color; off: a neutral number box.";
         classColors.toggle=o_.table.classColors?1:0; push(std::move(classColors),Key::ClassColors);
         if(o_.kind==RelativeKind) {
@@ -152,7 +157,7 @@ private:
             copy.detail=L"Gives a Relative or Standings these columns, in this order, with their options.";
             push(std::move(copy),Key::CopyColumns);
         }
-        // The status badge has no row of its own: it is part of Driver, after the name.
+        // Badges are part of the name cells, never a separate column.
         std::vector<int> order=o_.table.columnOrder; std::erase(order,static_cast<int>(StatusColumn));
         // Same button, same column: {expand} or an empty slot {0} (see "Controls line up in columns").
         const bool anyOptions=std::any_of(order.begin(),order.end(),[&](int id){ return HasOptions(id); });
@@ -163,7 +168,7 @@ private:
             row.toggle=shown?1:0; // Every column can be switched off, the Position and the Gap too.
             row.muted=!shown;
             row.dragGroup=1; // Reordered by dragging its grip.
-            if(HasOptions(id)) expandable(row,Key::Column,id,id==DriverColumn?112:(id==SectorsColumn?84:(id==TeamColumn?76:48)));
+            if(HasOptions(id)) expandable(row,Key::Column,id,id==SectorsColumn?84:48);
             else if(anyOptions) row.iconButtons.insert(row.iconButtons.begin(),0);
             push(std::move(row),Key::Column,id);
         }
@@ -185,7 +190,11 @@ private:
         const int row=ExpandedRow(); if(row<0) return;
         syncing_=true; editors_.Begin(row);
         if(expandedKey_==Key::Window) WindowNameEditor(editors_,o_);
-        else if(expandedKey_==Key::ClassHeader) {
+        else if(expandedKey_==Key::Badges) {
+            editors_.Check(StatusEditId,L"After driver name",o_.table.showStatus,0,10,170);
+            editors_.Check(TeamStatusEditId,L"After team name",o_.table.teamStatus,180,10,170);
+            for(int i=0;i<3;++i) editors_.Check(FlagEditId+i,FlagNames[i],o_.table.driverFlags[i],i*165,42,160);
+        } else if(expandedKey_==Key::ClassHeader) {
             for(int i=0;i<4;++i) editors_.Check(ClassHeaderEditId+i,ClassHeaderNames[i],o_.table.classHeader[i],i*150,10,140);
         } else if(expandedKey_==Key::Header || expandedKey_==Key::Footer) {
             BandEditors(editors_,o_,expandedKey_==Key::Footer,SlotEditId);
@@ -195,15 +204,9 @@ private:
         } else if(expandedId_==DriverColumn) {
             editors_.Label(L"Name format",0,10,90);
             editors_.Combo(NameFormatEditId,std::vector<std::wstring>(std::begin(NameFormats),std::end(NameFormats)),o_.table.nameFormat,94,10,200);
-            editors_.Check(StatusEditId,L"Status badge after the name: PIT, TOW, OUT",o_.table.showStatus,0,46,360);
-            for(int i=0;i<3;++i) editors_.Check(FlagEditId+i,FlagNames[i],o_.table.driverFlags[i],20+i*170,74,150);
-        } else if(expandedId_==TeamColumn) {
-            // The same badge as after the driver's name, with the same flags; shown here it leaves the name without.
-            editors_.Check(TeamStatusEditId,L"Status badge after the team name: PIT, TOW, OUT",o_.table.teamStatus,0,10,360);
-            for(int i=0;i<3;++i) editors_.Check(FlagEditId+i,FlagNames[i],o_.table.driverFlags[i],20+i*170,38,150);
         } else if(expandedId_==SectorsColumn) {
             editors_.Label(L"Sector detail",0,10,90);
-            editors_.Combo(SectorPartsEditId,{L"SDK sectors",L"3 mini-sectors per sector"},o_.table.sectorParts==3?1:0,94,10,200);
+            editors_.Combo(SectorPartsEditId,{L"iRacing Sectors",L"3 mini-sectors per sector"},o_.table.sectorParts==3?1:0,94,10,200);
             editors_.Label(L"Show",0,46,90);
             editors_.Combo(SectorGapEditId,{L"Times",L"Gap to the class best",L"Gap to you"},o_.table.sectorGap,94,46,200);
         } else if(expandedId_==TopSpeedColumn) {
@@ -315,7 +318,7 @@ private:
         case Key::GapDecimals: if(code==RowList::kChoice) { o_.table.gapDecimals=list_.NotifiedChoice(); Changed(); } break;
         case Key::GapSigns: if(code==RowList::kToggled) { SetGapSigns(o_,on); Refresh(); } break;
         case Key::HidePit: if(code==RowList::kToggled) { o_.table.hidePit=on; Changed(); } break;
-        case Key::ClassHeader: if(toggleExpand) Expand(key,-1); break;
+        case Key::Badges: case Key::ClassHeader: if(toggleExpand) Expand(key,-1); break;
         case Key::ClassView:
             if(code==RowList::kChoice) { o_.table.standings.separateClasses=list_.NotifiedChoice()==0; Changed(); }
             break;

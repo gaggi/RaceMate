@@ -626,7 +626,75 @@ void FuelTests() {
  Require(c.Plan(f).samples==0,"the race begins with its own laps"); Near(c.Plan(f).estimates[quali].consumption,3.4,"and the qualifying maximum");
  s.key="another event"; f.session=4; c.Update(s,f); Require(!c.Plan(f).estimates[quali].samples,"another event begins without");
 }
+void IndicatorTests() {
+ Session s; Frame f; DrivingInputs in; IndicatorTracker tracker; std::uint64_t now=1000;
+ f.player=0; f.connected=f.onTrack=true; f.cars[0].speed=20;
+ auto sample=[&](int n=1) {
+  DrivingIndicators result;
+  while(n-->0) { f.time+=.016; now+=16; result=tracker.Update(s,f,in,now); }
+  return result;
+ };
+ auto lamps=sample();
+ Require(!lamps.abs.available && !lamps.Slip().available,"missing indicator channels stay hidden");
+ in.absActive=1; lamps=sample();
+ Require(lamps.abs.Lit(now,0) && !lamps.abs.Lit(now+500,0),"direct ABS activation and stale feed timeout");
+ in.absActive=0; lamps=sample();
+ Require(!lamps.abs.Lit(now,0) && lamps.abs.Lit(now+133,150) && !lamps.abs.Lit(now+134,150),"ABS pulse held from the last active sample");
+ in.forward=20; in.throttle=.6; in.lateral=1.6; in.yawRate=.6;
+ lamps=sample(6); Require(lamps.Slip().available && !lamps.Slip().active,"ordinary corner with yaw");
+ in.lateral=-3; Require(!sample().Slip().active,"ignore a single sideways sample");
+ lamps=sample(2);
+ Require(lamps.Slip(2).active && lamps.Slip().active && lamps.Slip(15).active,"wheelspin settings leave the lateral trigger unchanged");
+ in.throttle=0; Require(!sample().Slip().active,"lifting ends the indication");
+ in.throttle=.7; f.brake=.3; Require(!sample(6).Slip().active,"braking suppresses SLIP");
+ f.brake=0; in.gear=2; in.rpm=4000; in.clutch=1; in.lateral=in.yawRate=0;
+ Require(!sample(30).Slip().active,"learn rolling ratio");
+ in.rpm=4400; f.cars[0].speed=22; Require(!sample(5).Slip().active,"normal acceleration");
+ in.rpm=5200; Require(sample(4).Slip().active,"straight wheelspin estimate");
+ in.clutch=0; Require(!sample(5).Slip().active,"disengaged clutch");
+ in.clutch=1; in.gear=3; Require(!sample(6).Slip().active,"shift to another gear");
+ in.gear=2; Require(!sample(6).Slip().active,"shift cooldown before reusing a gear");
+ Require(sample(15).Slip().active,"ratio remembered per gear");
+ f.pit=true; Require(!sample().Slip().Lit(now,500),"no lingering SLIP in pit lane");
+ f.inStall=true; in.rpm=4000; Require(!sample(120).Slip().available,"no SLIP during a pit stop");
+ f.inStall=false; Require(!sample().Slip().active,"pit lane after the stop");
+ f.pit=false; in.rpm=5200; sample(14);
+ Require(sample(3).Slip().active,"ratios learned before a pit stop survive it");
+ f.pit=true;
+ f.pit=false; in.absActive=1; sample(); in.absActive=0; s.key="new";
+ Require(!sample().abs.Lit(now,500) && !sample(22).Slip().active,"new session clears lamp and gear history");
+ in.absActive=1; sample(); f.replay=true; Require(!sample().abs.available,"replay clears ABS");
+ f.replay=false; f.cars[0].towing=true; Require(!sample().abs.available,"towing clears ABS");
+ f.cars[0].towing=false; in.gear=-2; in.yawRate=std::numeric_limits<double>::quiet_NaN();
+ Require(!sample().Slip().available,"incomplete motion data");
+ // Warm up in second gear at 72 km/h, then apply known RPM excesses.
+ f.cars[0].towing=false; f.cars[0].speed=20; in={}; in.absActive=0;
+ in.gear=2; in.throttle=1; in.clutch=1; in.rpm=4000;
+ for(int pct=MinSpinPct;pct<=MaxSpinPct;++pct) {
+  ++f.session; in.rpm=4000; sample(32);
+  in.rpm=4000+40*pct-10;
+  Require(!sample(6).Slip(pct).active,"wheelspin below chosen threshold");
+  in.rpm+=20;
+  Require(!sample(2).Slip(pct).active,"short RPM pulse filtered");
+  lamps=sample(2);
+  Require(lamps.Slip(pct).active,"wheelspin above chosen threshold");
+  if(pct<MaxSpinPct) Require(!lamps.Slip(pct+1).Lit(now,150),"no pulse leaking into next threshold");
+  in.rpm=4000+32*pct;
+  Require(sample().Slip(pct).active,"hysteresis prevents flicker just below threshold");
+  in.rpm=4000;
+  lamps=sample();
+  Require(!lamps.Slip(pct).active && lamps.Slip(pct).Lit(now,150) && !lamps.Slip(pct).Lit(now+150,150),"per-threshold hold and expiry");
+ }
+ ++f.session; in.rpm=4000; sample(32);
+ in.rpm=4200; lamps=sample(6);
+ Require(lamps.Slip(3).active && !lamps.Slip().active && !lamps.Slip(10).active,"5 percent excess only triggers High of the three presets");
+ in.rpm=4280; lamps=sample(6);
+ Require(lamps.Slip().active && !lamps.Slip(10).active,"7 percent excess triggers Normal but not Low");
+ in.rpm=4480; lamps=sample(6);
+ Require(lamps.Slip(10).active && !lamps.Slip(15).active,"12 percent excess triggers Low but not 15 percent");
+}
 void TelemetryTests() {
+ IndicatorTests();
  const std::wstring name=L"Local\\RaceMate.Test."+std::to_wstring(GetCurrentProcessId());
  HANDLE map=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,65536,name.c_str()); Require(map!=nullptr,"test mapping");
  auto* memory=static_cast<unsigned char*>(MapViewOfFile(map,FILE_MAP_ALL_ACCESS,0,0,0)); Require(memory!=nullptr,"test view");
@@ -640,6 +708,7 @@ void TelemetryTests() {
  add("OnPitRoad",1,16); add("IsOnTrack",1,17); add("IsReplayPlaying",1,18); add("SessionFlags",3,20); add("CamCarIdx",2,24); add("CarIdxLapDistPct",4,32,8);
  add("CarIdxPosition",2,64,8); add("CarIdxTrackSurface",2,96,8); add("SessionTime",5,144);
  add("CarIdxLapCompleted",2,160,8); add("SessionTimeRemain",5,200); add("PlayerCarIsTowing",1,208); add("PlayerCarTowTime",4,212); add("CarLeftRight",2,216);
+ add("BrakeABSactive",1,220); add("Throttle",4,224); add("VelocityX",4,228); add("VelocityY",4,232); add("YawRate",4,236); add("Speed",4,240);
  int session=1,player=3,warnings=0x10,position=4,surface=3; float fuel=22.5f,pct=.42f; double time=150;
  auto* data=memory+13000; std::memcpy(data,&session,4); std::memcpy(data+4,&player,4); std::memcpy(data+8,&fuel,4); std::memcpy(data+12,&warnings,4); data[16]=data[17]=1;
  uint32_t flags=0x80000000u; std::memcpy(data+20,&flags,4);
@@ -647,6 +716,8 @@ void TelemetryTests() {
  std::memcpy(data+32+3*4,&pct,4); std::memcpy(data+64+3*4,&position,4); std::memcpy(data+96+3*4,&surface,4); std::memcpy(data+144,&time,8);
  int completed=12, spotter=5; double timeLeft=600; std::memcpy(data+216,&spotter,4);
  std::memcpy(data+160+3*4,&completed,4); std::memcpy(data+200,&timeLeft,8);
+ data[220]=1;
+ const float movement[]={.80f,20.f,4.f,.2f,20.f}; std::memcpy(data+224,movement,sizeof(movement));
  {
   Telemetry reader(name.c_str()); Frame f; Session s;
   Require(reader.Read(f,s),"connect");
@@ -658,6 +729,13 @@ void TelemetryTests() {
   Require(f.cars[3].completed==12 && f.timeLeftKnown && s.totalLaps==17,"race projection inputs through shared memory");
   Near(f.timeLeft,600,"remaining race seconds");
   Require(reader.Read(f,s),"unchanged tick");
+  Require(f.indicators.abs.active && !f.indicators.Slip().available,"real ABS channel in pit lane");
+  data[220]=data[16]=0;
+  for(int i=0;i<4;++i) {
+   time+=.016; std::memcpy(data+144,&time,8); ++h->buffers[1].tick;
+   Require(reader.Read(f,s),"read movement channels");
+  }
+  Require(f.indicators.Slip().active && !f.indicators.abs.active,"live movement feeds SLIP independently of ABS");
   flags=0x190000u; std::memcpy(data+20,&flags,4); ++h->buffers[1].tick; Require(reader.Read(f,s) && DriverFlags(f.cars[3].sessionFlags)=="BLACK SLOW REPAIR" && !f.cars[4].sessionFlags,"personal session flags fallback applies only to own car");
   data[208]=1; ++h->buffers[1].tick; Require(reader.Read(f,s) && f.cars[3].towingKnown && f.cars[3].towing,"own tow state through shared memory");
   data[208]=0; float towTime=20; std::memcpy(data+212,&towTime,4); ++h->buffers[1].tick;

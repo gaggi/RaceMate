@@ -1,6 +1,6 @@
 // Pages that list what an overlay shows: Fuel Calculator and Weather choose a layout,
 // switch and order modules (the fuel consumption module expands to its values) and set
-// header and footer. Pit Assist shares the bands and explains when and how it shows; the Side Warning and the
+// header and footer. Pit Assist shares the bands and explains when and how it shows; the Side by Side and the
 // Radar have no bands, only their layout, when they show and what is on them.
 class ElementsPage : public PageWindow {
 public:
@@ -8,7 +8,8 @@ public:
 private:
     enum class Key { None, Window, Layout, Rounded, Module, Band, Info, SetupChanges, PitStrip, Countdown, SideCar, SideApart, RadarBackground, RadarRange, RadarShows, RadarDistances, TrafficBackground, TrafficCars, TrafficGapKey, TrafficFaster,
         AdjustPlace, AdjustTime, AdjustWas, AdjustTimer, AdjustGroup, AdjustSample, CoverPicture, CoverFit, CoverWidth, CoverHeight, CoverPictureSize,
-        LapCount, LapGap, LapStint, LapBest, LapSectors, LapReferenceKey };
+        LapCount, LapGap, LapStint, LapBest, LapSectors, LapReferenceKey, LapShowReference, LapColumnHeadings,
+        LampEnabled, WheelspinSensitivity, WheelspinThreshold, LampMode, LampDim, LampHold, LampLayout, LampColor, LampBackground };
     static constexpr int ListId=100, FuelRowEditId=200, WindPartEditId=210, HumidityEditId=212, HistoryPartEditId=213, CautionEditId=220, TargetRefuelEditId=221, ClassLeaderEditId=222, SlotEditId=230, HeaderRow=1000, FooterRow=1001, NameRow=1002;
 
     void OnCreate() override {
@@ -53,6 +54,57 @@ private:
         push(OverlayNameRow(o_,expanded_==NameRow),Key::Window,WindowName);
         push(ShowsRow(o_),Key::Window,WindowShows);
         header(L"Window"); for(auto& [item,row]:WindowRows(o_)) push(std::move(row),Key::Window,item);
+        if(o_.kind==IndicatorsKind) {
+            const auto& i=o_.indicators;
+            header(L"Driving indicators");
+            RowList::Row abs; abs.title=L"ABS"; abs.toggle=i.abs;
+            abs.detail=L"Lights up when iRacing reports ABS intervention";
+            push(std::move(abs),Key::LampEnabled,0);
+            RowList::Row slip; slip.title=L"SLIP"; slip.toggle=i.slip;
+            slip.detail=L"Estimated loss of grip under power from motion and RPM";
+            push(std::move(slip),Key::LampEnabled,1);
+            if(i.slip) {
+                RowList::Row sensitivity; sensitivity.title=L"Wheelspin sensitivity";
+                constexpr const wchar_t* levels[]={L"Low",L"Normal",L"High"};
+                static_assert(std::size(levels)==std::size(SpinPresets) && std::size(levels)==SpinCustom);
+                for(int n=0;n<SpinCustom;++n)
+                    sensitivity.choices.push_back(std::wstring(levels[n])+L" "+std::to_wstring(SpinPresets[n])+L"%");
+                sensitivity.choices.push_back(L"Custom"); sensitivity.choice=i.sensitivity;
+                push(std::move(sensitivity),Key::WheelspinSensitivity);
+                if(i.sensitivity==SpinCustom) {
+                    RowList::Row threshold; threshold.title=L"Wheelspin threshold";
+                    threshold.slider=i.customSpin; threshold.sliderMin=MinSpinPct; threshold.sliderMax=MaxSpinPct;
+                    threshold.sliderStep=1; threshold.sliderUnit=L" %";
+                    push(std::move(threshold),Key::WheelspinThreshold);
+                }
+            }
+            if(!i.abs && !i.slip) info(L"Both indicators are off",L"Turn on ABS or SLIP to see the overlay.");
+            RowList::Row mode; mode.title=L"Visibility"; mode.choices={L"Only when active",L"Always visible"}; mode.choice=i.always;
+            mode.detail=L"While driving with telemetry available";
+            push(std::move(mode),Key::LampMode);
+            if(i.always) {
+                RowList::Row dim; dim.title=L"Inactive opacity"; dim.detail=L"Relative to the active lamp";
+                dim.slider=i.inactive; dim.sliderMin=0; dim.sliderMax=100; dim.sliderStep=5; dim.sliderUnit=L" %";
+                push(std::move(dim),Key::LampDim);
+            }
+            RowList::Row hold; hold.title=L"Hold time"; hold.detail=L"Keep short pulses visible after they end";
+            hold.slider=i.holdMs; hold.sliderMin=0; hold.sliderMax=500; hold.sliderStep=25; hold.sliderUnit=L" ms";
+            push(std::move(hold),Key::LampHold);
+            header(L"Appearance");
+            if(i.Both()) {
+                RowList::Row layout; layout.title=L"Layout"; layout.choices={L"Horizontal",L"Vertical"}; layout.choice=i.vertical;
+                push(std::move(layout),Key::LampLayout);
+            }
+            for(int lamp=0;lamp<2;++lamp) {
+                if(!(lamp?i.slip:i.abs)) continue;
+                RowList::Row color; color.title=lamp?L"SLIP color":L"ABS color";
+                color.button=IndicatorColors[lamp?i.slipColor:i.absColor].name;
+                push(std::move(color),Key::LampColor,lamp);
+            }
+            RowList::Row bg; bg.title=L"Background"; bg.detail=L"Dark panel behind the indicators"; bg.toggle=i.background;
+            push(std::move(bg),Key::LampBackground);
+            done(); return;
+        }
         if(o_.kind==AdjustmentsKind) {
             const auto& a=o_.adjust;
             header(L"Where it shows");
@@ -60,7 +112,7 @@ private:
             place.detail=a.replace<0?L"Placed and sized like the other overlays; hidden until you change a dial."
                 :L"Every shown "+std::wstring(Titles[a.replace])+L" shows it instead for a moment, at its size, on the dial's color.";
             push(std::move(place),Key::AdjustPlace);
-            RowList::Row time; time.title=L"Shows for"; time.choices={L"1 s",L"2 s",L"3 s",L"4 s",L"5 s"}; time.choice=std::clamp(a.tenths/10-1,0,4);
+            RowList::Row time; time.title=L"Display duration"; time.choices={L"1 s",L"2 s",L"3 s",L"4 s",L"5 s"}; time.choice=std::clamp(a.tenths/10-1,0,4);
             time.detail=L"After your last change; another change starts it again.";
             push(std::move(time),Key::AdjustTime);
             RowList::Row sample; sample.title=L"Preview"; sample.button=L"Show";
@@ -137,20 +189,25 @@ private:
             RowList::Row count; count.title=L"Laps shown"; count.detail=L"Your last laps, newest at the top";
             count.slider=l.laps; count.sliderMin=3; count.sliderMax=LapTimes::Size; push(std::move(count),Key::LapCount);
             RowList::Row gap; gap.title=L"Gap"; gap.toggle=l.gap?1:0;
-            gap.detail=L"Beside each lap, against the comparison below: green faster, red slower. PIT, CAUTION and RESET mark the laps that do not count"; push(std::move(gap),Key::LapGap);
+            gap.detail=L"Green means faster, red means slower. PIT, CAUTION and RESET stay visible with gaps off."; push(std::move(gap),Key::LapGap);
             RowList::Row sectors; sectors.title=L"Sectors"; sectors.choices={L"Off",L"Times",L"Gaps",L"Both"}; sectors.choice=l.sectors;
             static constexpr const wchar_t* SectorDetails[]={L"A column per sector of the track beside each lap",L"Each sector's time; your best of each in purple",
                 L"Each sector against the comparison below: green faster, red slower",L"Time and gap, one above the other; the rows grow taller"};
             sectors.detail=SectorDetails[l.sectors]; push(std::move(sectors),Key::LapSectors);
-            RowList::Row reference; reference.title=L"Compared with"; reference.button=LapReferenceNames[l.reference];
+            RowList::Row reference; reference.title=L"Lap reference"; reference.button=LapReferenceNames[l.reference];
             static constexpr const wchar_t* ReferenceDetails[]={L"Your best lap and sectors of this session, as they stood before each lap",
                 L"Your class's best lap and sectors of this session, as they stood before each lap",
                 L"iRacing's delta to your best lap on this car and track, from any session",
                 L"iRacing's delta to your optimal lap, your best sectors from any session combined",
                 L"iRacing's delta to your best lap of this session",L"iRacing's delta to your optimal lap of this session",
                 L"iRacing's delta to your previous lap"};
-            reference.detail=ReferenceDetails[l.reference]; reference.muted=!l.gap && l.sectors!=SectorGaps && l.sectors!=SectorTimesAndGaps;
+            reference.detail=ReferenceDetails[l.reference]; reference.muted=!HasLapGaps(l);
             push(std::move(reference),Key::LapReferenceKey);
+            RowList::Row title; title.title=L"Show reference in header"; title.toggle=l.showReference?1:0;
+            title.detail=L"Show the reference in the header when lap or sector gaps are visible and space allows.";
+            title.muted=!HasLapGaps(l) || !ShowOverlayHeader(o_); push(std::move(title),Key::LapShowReference);
+            RowList::Row headings; headings.title=L"Column headings"; headings.toggle=l.columnHeaders?1:0;
+            headings.detail=L"Label the visible columns above the first lap."; push(std::move(headings),Key::LapColumnHeadings);
             header(L"Under the laps");
             RowList::Row stint; stint.title=L"Stint average"; stint.toggle=l.stint?1:0;
             stint.detail=L"Of the counted laps since you last left the pits"; push(std::move(stint),Key::LapStint);
@@ -167,7 +224,7 @@ private:
             picture.detail=c.image.empty()?L"None: our lettering on a dark panel":std::filesystem::path(c.image).filename().wstring();
             if(!c.image.empty()) { picture.iconButtons={Glyph::Remove}; if(GetFileAttributesW(c.image.c_str())==INVALID_FILE_ATTRIBUTES) { picture.pill=L"Not found"; picture.pillTone=RowList::Tone::Warning; } }
             push(std::move(picture),Key::CoverPicture);
-            RowList::Row fit; fit.title=L"Fitting"; fit.choices={L"Fill",L"Whole"}; fit.choice=c.fit?1:0; fit.muted=c.image.empty();
+            RowList::Row fit; fit.title=L"Image fit"; fit.choices={L"Fill",L"Whole"}; fit.choice=c.fit?1:0; fit.muted=c.image.empty();
             fit.detail=c.fit?L"The whole picture, on the panel where it is narrower":L"Fills the cover, cut at the edges where the shapes differ";
             push(std::move(fit),Key::CoverFit);
             header(L"Size");
@@ -176,7 +233,7 @@ private:
             };
             size(L"Width",c.width,CoverMinWidth,CoverMaxWidth,Key::CoverWidth);
             size(L"Height",c.height,CoverMinHeight,CoverMaxHeight,Key::CoverHeight);
-            if(!c.image.empty()) { RowList::Row own; own.title=L"Picture's shape"; own.detail=L"Height to the picture's proportions at this width"; own.button=L"Match"; push(std::move(own),Key::CoverPictureSize); }
+            if(!c.image.empty()) { RowList::Row own; own.title=L"Aspect ratio"; own.detail=L"Height to the picture's proportions at this width"; own.button=L"Match"; push(std::move(own),Key::CoverPictureSize); }
             header(L"When it shows");
             info(L"On the garage screen",L"While the setup screen is open, and while overlays are moved or previewed.");
             info(L"In OBS",L"Add its Spout2 source over your game capture, then place and size it there to cover the setup.");
@@ -192,7 +249,7 @@ private:
             header(L"When it shows");
             info(L"A car beside you",L"While you drive and iRacing's spotter reports a car on that side. Both bars show while overlays are moved.");
             header(L"On the bars");
-            RowList::Row car; car.title=L"Where the car beside you is"; car.toggle=o_.sideCar?1:0;
+            RowList::Row car; car.title=L"Show car position"; car.toggle=o_.sideCar?1:0;
             car.detail=L"A block at its place along your car, higher when it is ahead; the bar spans 7 m either way.";
             push(std::move(car),Key::SideCar);
             header(L"Colors");
@@ -375,6 +432,8 @@ private:
             break;
         case Key::LapCount: if(code==RowList::kSlider) { o_.lapTimes.laps=list_.Rows()[row].slider; Fit(o_); Changed(); } break;
         case Key::LapGap: if(code==RowList::kToggled) { o_.lapTimes.gap=on; Fit(o_); Changed(); } break;
+        case Key::LapShowReference: if(code==RowList::kToggled) { o_.lapTimes.showReference=on; Changed(); } break;
+        case Key::LapColumnHeadings: if(code==RowList::kToggled) { o_.lapTimes.columnHeaders=on; Fit(o_); Changed(); } break;
         case Key::LapStint: if(code==RowList::kToggled) { o_.lapTimes.stint=on; Fit(o_); Changed(); } break;
         case Key::LapBest: if(code==RowList::kToggled) { o_.lapTimes.best=on; Fit(o_); Changed(); } break;
         case Key::LapSectors: if(code==RowList::kChoice) { o_.lapTimes.sectors=picked; Fit(o_); Changed(); } break;
@@ -382,6 +441,28 @@ private:
             if(pressed) {
                 const int choice=ChooseFromMenu(std::vector<std::wstring>(std::begin(LapReferenceNames),std::end(LapReferenceNames)),o_.lapTimes.reference);
                 if(choice>=0) { o_.lapTimes.reference=choice; Changed(); }
+            }
+            break;
+        case Key::LampEnabled:
+            if(code==RowList::kToggled) { (element?o_.indicators.slip:o_.indicators.abs)=on; Fit(o_); Changed(); }
+            break;
+        case Key::WheelspinSensitivity:
+            if(code==RowList::kChoice && picked>=SpinLow && picked<=SpinCustom) { o_.indicators.sensitivity=picked; Changed(); }
+            break;
+        case Key::WheelspinThreshold:
+            if(code==RowList::kSlider) { o_.indicators.customSpin=std::clamp(picked,MinSpinPct,MaxSpinPct); Changed(); }
+            break;
+        case Key::LampMode: if(code==RowList::kChoice) { o_.indicators.always=picked==1; Changed(); } break;
+        case Key::LampDim: if(code==RowList::kSlider) { o_.indicators.inactive=picked; Changed(); } break;
+        case Key::LampHold: if(code==RowList::kSlider) { o_.indicators.holdMs=picked; Changed(); } break;
+        case Key::LampLayout: if(code==RowList::kChoice) { o_.indicators.vertical=picked==1; Fit(o_); Changed(); } break;
+        case Key::LampBackground: if(code==RowList::kToggled) { o_.indicators.background=on; Changed(); } break;
+        case Key::LampColor:
+            if(pressed) {
+                std::vector<std::wstring> items; for(const auto& color:IndicatorColors) items.emplace_back(color.name);
+                auto& index=element?o_.indicators.slipColor:o_.indicators.absColor;
+                const int choice=ChooseFromMenu(items,index);
+                if(choice>=0) { index=choice; Changed(); }
             }
             break;
         case Key::TrafficBackground: if(code==RowList::kToggled) { o_.traffic.background=on; Fit(o_); Changed(); } break;

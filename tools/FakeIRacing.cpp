@@ -26,6 +26,8 @@ std::vector<Variable> variables = {
     {"LapLastLapTime",4,1},{"LapBestLapTime",4,1},{"PlayerCarMyIncidentCount",2,1},{"AirTemp",4,1},{"TrackTempCrew",4,1},
     {"WindDir",4,1},{"WindVel",4,1},{"YawNorth",4,1},{"TrackWetness",2,1},{"Speed",4,1},{"PlayerTrackSurface",2,1},{"Brake",4,1},
     {"dcBrakeBias",4,1},{"SessionTimeOfDay",4,1},{"SessionLapsRemainEx",2,1},{"CarLeftRight",2,1},
+    {"BrakeABSactive",1,1},{"Throttle",4,1},{"RPM",4,1},{"Clutch",4,1},{"Gear",2,1},
+    {"VelocityX",4,1},{"VelocityY",4,1},{"YawRate",4,1},
     {"CarIdxPosition",2,64},{"CarIdxClassPosition",2,64},{"CarIdxLap",2,64},{"CarIdxLapCompleted",2,64},{"CarIdxTrackSurface",2,64},
     {"CarIdxSessionFlags",3,64},{"CarIdxTireCompound",2,64},{"CarIdxLapDistPct",4,64},{"CarIdxEstTime",4,64},{"CarIdxF2Time",4,64},
     {"CarIdxBestLapTime",4,64},{"CarIdxLastLapTime",4,64},{"CarIdxOnPitRoad",1,64}};
@@ -130,7 +132,13 @@ int main(int argc, char** argv) {
         set(row, "LapLastLapTime", 108.4); set(row, "LapBestLapTime", 108.0); set(row, "PlayerCarMyIncidentCount", 0);
         set(row, "AirTemp", 22); set(row, "TrackTempCrew", 31); set(row, "WindDir", 1.2); set(row, "WindVel", 3.5);
         set(row, "YawNorth", std::fmod(tick * .01, 6.283)); set(row, "TrackWetness", 1); set(row, "Speed", 55); set(row, "PlayerTrackSurface", 3);
-        set(row, "Brake", 0); set(row, "dcBrakeBias", 54.5); set(row, "SessionTimeOfDay", 50000 + tick / 60.0); set(row, "SessionLapsRemainEx", 32767);
+        // A brief ABS pulse, a slide and a burst of wheelspin each cycle.
+        const bool braking = phase >= 60 && phase < 90;
+        set(row, "Brake", braking ? .85 : 0); set(row, "BrakeABSactive", phase >= 70 && phase < 73);
+        set(row, "Throttle", braking ? 0 : .65); set(row, "Gear", 4); set(row, "Clutch", 1);
+        set(row, "RPM", phase >= 480 && phase < 496 ? 6500 : 5500);
+        set(row, "VelocityX", 55); set(row, "VelocityY", phase >= 220 && phase < 235 ? -5.2 : .1); set(row, "YawRate", .15);
+        set(row, "dcBrakeBias", 54.5); set(row, "SessionTimeOfDay", 50000 + tick / 60.0); set(row, "SessionLapsRemainEx", 32767);
         set(row, "CarLeftRight", spotter);
         MemoryBarrier(); h->buffers[buffer].tick = tick; MemoryBarrier();
         PulseEvent(event);

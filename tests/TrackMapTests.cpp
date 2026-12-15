@@ -175,6 +175,9 @@ void UnitTests() {
         auto backwards=l.geometry; backwards.direction=-l.geometry.direction;
         const auto reversed=FitStart(backwards,headings(.06,1),true);
         Require(reversed.directionFound && reversed.direction==l.geometry.direction && reversed.found && std::abs(reversed.shift-.06)<.002,"a lap driven against the drawn direction measures the direction");
+        auto legacy=backwards; legacy.shift=.07;
+        const auto corrected=FitStart(legacy.CalibrationRoute(),headings(0,1),true);
+        Require(corrected.directionFound && corrected.direction==l.geometry.direction && corrected.found && std::abs(corrected.shift)<.002 && legacy.shift==.07,"replacement direction measures absolute shift without modifying the loaded map");
         Require(!FitStart(backwards,headings(.06,1)).directionFound,"without tryReverse the direction stays as drawn");
         const auto confirmed=FitStart(l.geometry,headings(.06,1),true);
         Require(confirmed.directionFound && confirmed.direction==l.geometry.direction && confirmed.found,"the drawn direction is confirmed");

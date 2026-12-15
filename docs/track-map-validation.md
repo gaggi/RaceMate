@@ -44,7 +44,7 @@ Enable **Corner numbers** and **Corner names** separately. Check **Label size** 
 
 Corner labels request `turns.svg` only when enabled and can extend an existing cache. Missing labels should leave the map usable. Failed label requests wait six hours before another automatic attempt; **Retry** attempts them immediately.
 
-Switch **Text in markers** between car numbers, class positions, overall positions and off. Check crowded groups for acceptable readability. Then test **Circle** and **Line**: these use lap percentage directly and require no SVG download.
+Try **Number**, **Class** and **Overall** under **Marker labels**, then switch the labels off. Check crowded groups for acceptable readability. Then test **Circle** and **Line**: these use lap percentage directly and require no SVG download.
 
 ## How projection works
 

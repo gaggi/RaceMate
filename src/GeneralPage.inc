@@ -3,7 +3,7 @@ class GeneralPage : public PageWindow {
 public:
     GeneralPage() : PageWindow(ui.heading,ui.text) {}
 private:
-    enum class Key { None, Theme, StartWithWindows, StartMinimized, TitleBar, FuelBasis, ManualBurn, FuelReserve, FuelReserveAmount, OpponentFuel, PitLane, PitService, Hotkey, CheckUpdates, Version, SnapToGrid, GridSize, SnapToOverlays };
+    enum class Key { None, Theme, DefaultFont, Licenses, StartWithWindows, StartMinimized, TitleBar, FuelBasis, ManualBurn, FuelReserve, FuelReserveAmount, OpponentFuel, PitLane, PitService, Hotkey, CheckUpdates, Version, SnapToGrid, GridSize, SnapToOverlays };
     static constexpr int ListId=100, HotkeyId=200, LaneEditId=202, TiresEditId=203, RateEditId=204;
     static constexpr int LaneRow=10, ServiceRow=11;
     // Below 5 Hz short offtracks and pit timing get lost.
@@ -64,6 +64,7 @@ private:
             theme.detail=app.theme==0?L"As Windows sets its apps; the overlays keep their own look":L"The overlays keep their own look";
             push(std::move(theme),Key::Theme);
         }
+        push(FontRow(app.defaultFont,true),Key::DefaultFont);
         header(L"Startup");
         toggle(Key::StartWithWindows,L"Start with Windows",startupError_.empty()?L"No administrator rights needed":startupError_,app.startWithWindows);
         if(!startupError_.empty()) { rows.back().pill=L"Not changed"; rows.back().pillTone=RowList::Tone::Warning; }
@@ -77,7 +78,7 @@ private:
         }
         toggle(Key::SnapToOverlays,L"Snap to other overlays",L"Edges and centre lines, shown by a magenta line",app.snapToOverlays);
         header(L"Fuel strategy");
-        RowList::Row basis; basis.title=L"Consumption to plan with"; basis.choices={L"Avg 10",L"Avg 5",L"Manual"}; basis.choice=app.fuelBasis;
+        RowList::Row basis; basis.title=L"Fuel use per lap"; basis.choices={L"Avg 10",L"Avg 5",L"Manual"}; basis.choice=app.fuelBasis;
         basis.detail=app.fuelBasis==BasisManual?L"Set by hand, for range, refuel, pit window and targets":
             (app.fuelBasis==BasisAverage5?L"Last 5 counted laps, for range, refuel, pit window and targets":L"Last 10 counted laps, for range, refuel, pit window and targets");
         push(std::move(basis),Key::FuelBasis);
@@ -95,7 +96,7 @@ private:
         else { amount.slider=app.reserveTenths; amount.sliderMin=ReserveMinTenths; amount.sliderMax=ReserveMaxTenths; amount.sliderStep=5; amount.sliderDecimals=1; amount.sliderUnit=L" L"; }
         push(std::move(amount),Key::FuelReserveAmount);
         header(L"Opponent fuel estimate");
-        RowList::Row fuel; fuel.title=L"Laps opponents can gain by saving";
+        RowList::Row fuel; fuel.title=L"Extra laps from fuel saving";
         fuel.detail=L"How far beyond its normal range a car of your class can stretch a tank: within it, Fuel to finish shows yellow SAVE"; fuel.slider=app.opponentFuelExtraLaps; fuel.sliderMin=0; fuel.sliderMax=10; fuel.sliderUnit=L" laps";
         push(std::move(fuel),Key::OpponentFuel);
         RowList::Row assumption; assumption.title=L"Full tank assumed at the last observed stop";
@@ -144,6 +145,9 @@ private:
         header(L"Updates");
         toggle(Key::CheckUpdates,L"Check for updates on startup",L"Shows a newer release here and in the sidebar; never opens a window.",app.checkUpdates);
         push(UpdateVersionRow(),Key::Version);
+        header(L"Licenses");
+        RowList::Row licenses; licenses.title=L"Bundled fonts"; licenses.detail=L"Roboto Condensed, Rajdhani and Barlow Condensed"; licenses.button=L"View licenses";
+        push(std::move(licenses),Key::Licenses);
         list_.SetRows(std::move(rows));
     }
     int ExpandedRow() const {
@@ -204,6 +208,15 @@ private:
         // The whole page is built again in the new colors: nothing of this one may be touched after it.
         if(keys_[row]==Key::Theme) { if(code==RowList::kChoice) { app.theme=list_.NotifiedChoice(); Save(); ApplyTheme(); } return true; }
         switch(keys_[row]) {
+        case Key::DefaultFont:
+            if(pressed) {
+                const int font=PickFont(app.defaultFont,true,[this](const auto& items,int checked){ return ChooseFromMenu(items,checked); });
+                if(font!=app.defaultFont) { app.defaultFont=font; SettingChanged(); Refresh(); }
+            }
+            break;
+        case Key::Licenses:
+            if(pressed) DialogBoxParamW(app.instance,MAKEINTRESOURCEW(220),app.main,FontLicenses,0);
+            break;
         case Key::StartWithWindows:
             if(code==RowList::kToggled) { startupError_=SetStartWithWindows(on)?L"":L"Windows startup could not be changed; the previous setting is kept."; Refresh(); }
             break;

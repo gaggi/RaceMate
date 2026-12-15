@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <limits>
@@ -93,6 +94,27 @@ struct Car {
     // Top speed in m/s over the last completed lap and over the session; -1 until known (TopSpeeds).
     double lapTopSpeed = -1, sessionTopSpeed = -1;
 };
+struct IndicatorLamp {
+    bool available=false, active=false;
+    std::uint64_t lastOn=0;
+    bool Lit(std::uint64_t now, unsigned holdMs) const {
+        // The UI can sample its clock just before the telemetry thread. A stopped
+        // feed must not leave the last active frame lit indefinitely.
+        const auto age=now>lastOn?now-lastOn:0;
+        return available && (active?age<500:(lastOn && age<holdMs));
+    }
+};
+constexpr int MinSpinPct=2, NormalSpinPct=6, MaxSpinPct=15;
+constexpr int SpinLevels=MaxSpinPct-MinSpinPct+1;
+struct DrivingIndicators {
+    IndicatorLamp abs;
+    // Independent pulse histories let different layouts use the same live sample.
+    std::array<IndicatorLamp,SpinLevels> slip{};
+    const IndicatorLamp& Slip(int percent=NormalSpinPct) const {
+        if(percent<MinSpinPct || percent>MaxSpinPct) percent=NormalSpinPct;
+        return slip[percent-MinSpinPct];
+    }
+};
 struct Frame {
     bool connected = false, onTrack = false, pit = false, inStall = false, replay = false;
     bool incidentsKnown = false;
@@ -122,12 +144,32 @@ struct Frame {
     // The pit menu: PitSvFlags, PitSvFuel (litres to add) and PitRepairLeft (mandatory repair seconds).
     unsigned pitSvFlags = 0; double pitSvFuel = 0, pitRepair = 0;
     double brake = -1; // Brake pedal, 0 to 1; -1 when not reported.
+    DrivingIndicators indicators;
     // CarLeftRight, the spotter for your car: 0 off, 1 clear, 2 car left, 3 car right, 4 cars left and right,
     // 5 two cars left, 6 two cars right; -1 when not reported.
     int spotter = -1;
     // The in-car adjustments this car has: bit d of dialsKnown marks dials[d].
     std::array<double, DialCount> dials{}; unsigned dialsKnown = 0;
     std::array<Car, MaxCars> cars{};
+};
+// Live player telemetry. The ABS channel reports intervention directly. SLIP is an estimate.
+struct DrivingInputs {
+    double absActive=-1, throttle=-1, rpm=-1, clutch=-1;
+    int gear=-2; // -2 unavailable, -1 reverse, 0 neutral.
+    static constexpr double Missing=std::numeric_limits<double>::quiet_NaN();
+    double forward=Missing, lateral=Missing, yawRate=Missing;
+};
+class IndicatorTracker {
+    DrivingIndicators state_;
+    std::string key_;
+    int session_=-1, player_=-1, gear_=0;
+    double time_=-1, gearSince_=0, ratioSince_=0, stableRatio_=0, slideSince_=-1;
+    bool sliding_=false;
+    std::array<double,SpinLevels> spinSince_{};
+    std::array<double, 11> ratios_{};
+public:
+    IndicatorTracker() { spinSince_.fill(-1); }
+    DrivingIndicators Update(const Session&, const Frame&, const DrivingInputs&, std::uint64_t now);
 };
 // A dial that no longer matches the setup: its value as in the setup (with that many decimals, % when given so) and now.
 struct DialChange { int dial = 0; double setup = 0, current = 0; int decimals = 0; bool percent = false; };
@@ -405,8 +447,12 @@ struct LapSummary {
     int stintLaps = 0;
     std::vector<double> bestSectors;      // Your best of each sector in counted laps; -1 where none.
 };
-// Your class's best lap and best sectors so far, for ReferenceClassBest; -1 where none.
-struct ClassBests { double lap = -1; std::vector<double> sectors; };
+// Read the reference only when crossing its line, before the current split is published.
+struct ClassBests {
+    virtual double Lap() const = 0;
+    virtual double Sector(int index) const = 0;
+    virtual ~ClassBests() = default;
+};
 class LapTimes {
 public:
     static constexpr int Size = 10;
@@ -414,22 +460,34 @@ public:
     void Reset() { *this = {}; }
     // classBests: as they stand before this frame's own laps and sectors.
     void Update(const Session&, const Frame&, const ClassBests* classBests = nullptr);
-    LapSummary Summary() const;
+    // Borrowed by the renderer until the next Update or Reset.
+    const LapSummary& Summary() const { return summary_; }
 private:
     static constexpr int Deltas = ReferenceCount - FirstDeltaReference;
-    void Finish(int index);
+    void Finish();
+    void Append(TimedLap row);
     void Rewind(int lap);
     void ClearSplits();
     void Split(const Frame&, const ClassBests*);
     void Record(const Frame&, int lap, double previousLast, const ClassBests*);
-    std::array<TimedLap, Size> laps_{}; int count_ = 0, cursor_ = 0;
-    std::string key_; int session_ = -1, player_ = -1, lap_ = -1, stint_ = 0, pending_ = -1;
+    LapSummary summary_;
+    // One small checkpoint per completed lap, independent of the ten display rows.
+    struct Checkpoint {
+        int lap, stint, count;
+        double sum, best;
+        std::vector<double> bestSectors;
+        bool pit;
+    };
+    std::vector<Checkpoint> history_;
+    std::string key_; int session_ = -1, player_ = -1, lap_ = -1, stint_ = 0;
+    bool pending_ = false;
+    TimedLap untimed_; // A partial lap stays hidden until the SDK supplies a time.
     bool anchored_ = false, partial_ = false, dirty_ = false, caution_ = false, interrupted_ = false, inPit_ = false;
     double start_ = -1, time_ = -1, crossed_ = -1, lastSeen_ = -1, pendingLast_ = -1, preStart_ = -1;
-    double stintSum_ = 0, best_ = -1; int stintCount_ = 0;
+    double stintSum_ = 0;
     // Sectors of the lap underway: where each starts, when the car passed it and iRacing's deltas there; the deltas
     // last seen in the final sector; your class's best of each sector as it ended. All cleared by an interruption.
-    std::vector<double> starts_, splitTimes_, classSplits_, bestSectors_;
+    std::vector<double> starts_, splitTimes_, classSplits_;
     std::array<std::vector<double>, Deltas> splitDeltas_;
     std::array<double, Deltas> endDeltas_{}, previousDeltas_{};
     double previousPct_ = -1, previousTime_ = -1;

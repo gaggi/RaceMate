@@ -6,7 +6,7 @@ RaceMate puts nearby traffic, standings, fuel planning, weather, pit-limiter war
 
 [**Download releases**](https://github.com/gaggi/RaceMate/releases) · [**Documentation**](docs/README.md) · [**First setup**](docs/getting-started.md) · [**Build from source**](docs/development.md)
 
-> These guides describe **version 0.3.0**. Screenshots show the real application with diagnostic sample data and selected optional features enabled.
+> These guides cover the **0.5.2** source tree. Screenshots use sample data and show some optional features enabled.
 >
 > Reading this README from a release ZIP? Open the [full documentation on GitHub](https://github.com/gaggi/RaceMate/tree/main/docs).
 
@@ -27,21 +27,23 @@ RaceMate puts nearby traffic, standings, fuel planning, weather, pit-limiter war
 | **Track Map — experimental** | Official circuit geometry or download-free Circle/Line layouts, optionally coloured by sector |
 | **Top speed** | Every car's top speed on the last lap or in the session, as a column in Relative and Standings |
 | **Sector times** | Each sector and mini-sector in its own column in Relative, Standings and Race Control, coloured like on F1 timing screens |
-| **Side Warning** | Bars at the screen edges while a car is beside you, from iRacing's spotter |
+| **Side by Side** | Bars at the screen edges while a car is beside you, from iRacing's spotter |
 | **Radar** | The cars around yours from above, with distances along the lap and lanes estimated from the spotter |
 | **Traffic** | Faster cars close behind you in multiclass races, with their gap |
+| **[Driving Indicators](docs/overlays.md#driving-indicators)** | ABS intervention and estimated slip under power, with adjustable [wheelspin sensitivity](docs/overlays.md#wheelspin-sensitivity) and optional dimmed lamps between events |
 | **Adjustments** | ABS, TC, brake bias or another in-car adjustment you make, big for a moment, also in place of another overlay |
 | **Lap Times** | Your last ten laps with their sectors and the gap to your best, the class best or an iRacing reference, the stint average and your best lap |
 | **Stream Cover** | Your own picture over the garage screen in OBS while you work on the setup |
 | **Race Control** | Observed incidents, pit visits and estimated passes, with camera/replay navigation |
 | **Layouts** | Independent arrangements that switch for driving, spectating or the garage |
+| **[Overlay fonts](docs/layouts-and-settings.md#overlay-fonts)** | One default across layouts, per-overlay overrides and searchable Windows fonts with a preview |
 
 ## Get started
 
 1. Download the matching Windows executable or ZIP from [Releases](https://github.com/gaggi/RaceMate/releases). Use x64 for a 64-bit Windows installation.
 2. Put it in a stable, user-writable folder and launch it. RaceMate supports **Windows 10/11** and does not need a separate runtime installation.
 3. Click **Preview** to configure overlays with sample data, without joining iRacing.
-4. Click **Move**, drag the panels into place and click **Done**. Choose **Settings** on an overlay for its contents, and under **Window** for size, opacity, fixed corner and refresh rate.
+4. Click **Move**, drag the panels into place and click **Move** again. Select an overlay, choose its **Output** and adjust **Size**, **Opacity**, **Anchor corner** and **Refresh rate** under **Window** where available.
 5. Turn Preview off, run iRacing in **borderless windowed mode** and join a session. RaceMate connects automatically.
 
 Outside Move mode, overlays pass mouse clicks through and do not take focus. They follow the camera car while spectating/replaying where the data supports it, and hide on disconnection unless Preview is active. Pit Assist appears under its own driving/pit conditions.
@@ -58,7 +60,7 @@ The [Race Control guide](docs/race-control.md) explains filtering, optional colu
 
 ## Make it your own
 
-Every overlay has independent content, size, opacity, refresh rate and a fixed corner for resizing. Headers and footers each hold up to four selectable metrics. Add more Relative, Standings, Fuel Calculator, Weather or Track Map instances, and save different arrangements as layouts.
+Each overlay has its own content, size and opacity. Most also offer a refresh rate and an anchor corner. Supported headers and footers each hold up to four selectable metrics. Add a second instance of any overlay and save different arrangements as layouts.
 
 Every layout whose condition matches runs at the same time, so an Always layout for OBS can run beside In car and Out of car layouts for your screen; they follow you as you enter the car, leave it or open the garage. Settings are saved immediately to `%LOCALAPPDATA%\RaceMate\settings.ini`. Closing the main window normally keeps RaceMate in the tray; choose **Exit** there to quit.
 

@@ -4,7 +4,7 @@ Optional [sectors and mini-sectors](sector-timing.md) colour the full track widt
 
 [Documentation](README.md) · [Overlay reference](overlays.md) · [Simulator validation](track-map-validation.md)
 
-Track Map is experimental and starts disabled. Enable it on **Overlays**, then open its **Settings**. It can display the official track shape or a schematic layout based only on lap position.
+Track Map is experimental and starts disabled. Enable it under **Overlays**, then click **Track Map** in the list. Under **Display → Map type**, choose the official track shape or a schematic layout based on lap position.
 
 ## Choose a layout
 
@@ -26,7 +26,7 @@ Circle and Line work on every track without preparing SVG geometry. The Line lay
 
 ## Identity and downloads
 
-The official Map uses iRacing's exact **TrackID**, checked against the internal **TrackName**. The built-in index in this version contains **424 layouts**. Unknown layouts stay empty rather than showing a similarly named track.
+**Track detection** uses iRacing's exact **TrackID** and checks it against the internal **TrackName**. The official Map index contains **424 layouts**. Unknown layouts stay empty. Circle and Line remain available.
 
 RaceMate downloads assets directly from iRacing's public asset server on a worker thread. A login is not required. The important layers are:
 
@@ -43,7 +43,7 @@ Additional surroundings/configuration layers support **Surroundings** and **All 
 %LOCALAPPDATA%\RaceMate\trackmaps\v1\<TrackID>
 ```
 
-After a successful download, valid cached assets can be used offline. There are no bundled official SVGs, learned maps or manual per-track corrections; only north and the lap start are measured by your car (see [North](#north) and [Start/finish](#startfinish)). Preview uses the official **Lime Rock Park Grand Prix** map with sample cars.
+After a successful download, valid cached assets can be used offline. RaceMate measures [north](#north), [lap start and driving direction](#startfinish) from your car. The drawing itself comes from iRacing. Preview uses **Lime Rock Park Grand Prix** with sample cars when the geometry is available.
 
 Use **Map cache → Open folder** to inspect the cache. **Retry loading this map → Retry** retries a failed load and missing labels immediately; it can reuse valid cached geometry.
 
@@ -56,7 +56,7 @@ Use **Map cache → Open folder** to inspect the cache. **Retry loading this map
 | Hollow marker | Car in the pits |
 | Blue PIT ring | Your predicted pit exit position, if available and enabled |
 
-**Text in markers** shows car numbers, class positions or overall positions, chosen side by side. Switch it off for smaller dots where numbers overlap. **Own class only** uses the reference car's class. **Cars in the pits** controls whether pit markers appear.
+Under **Marker labels**, choose **Number**, **Class** or **Overall** to show car numbers, class positions or overall positions. Turn off the labels for smaller dots where numbers overlap. **My class only** uses the reference car's class. **Cars in the pits** controls whether pit markers appear.
 
 With **Pit lane** enabled, pit markers sit on the drawn pit lane beside their lap position; otherwise they sit on the circuit. This is an approximate placement, not a measured position along the physical pit lane.
 
@@ -114,6 +114,6 @@ Bridge layouts such as Suzuka receive a prepared centerline. A small gap with co
 
 If start/finish cannot be resolved, RaceMate reports an error. If direction cannot be resolved from the SVG, it displays the map without car markers until your car has driven about one lap and the direction is measured (see [Start/finish](#startfinish)). It does not guess a direction or silently replace the layout.
 
-The static map is cached per overlay and size; markers are blended into a copy for each refresh. The default 20 Hz rate also raises telemetry sampling to 20 Hz while needed. Lower the overlay rate if you prefer less frequent updates.
+RaceMate caches the static map for each overlay and size, then blends markers into a copy at each refresh. Lowering the default **20 Hz** refresh rate reduces map drawing work. Telemetry and sector timing continue independently.
 
 Use the [validation checklist](track-map-validation.md) to report alignment problems, and consult [third-party notices](third-party.md) for asset provenance.

@@ -102,7 +102,7 @@ HBITMAP SectorMapBitmap(Overlay& o,int width,int height,const std::uint32_t*& pi
             Gdiplus::Pen mark(dark,std::max(1.f,(official?2.f:1.f)*scale));
             graphics.DrawLine(&mark,p.X-n.X*a,p.Y-n.Y*a,p.X+n.X*b,p.Y+n.Y*b);
         }
-        Gdiplus::FontFamily family(L"Segoe UI");
+        const auto& family=MapFontFamily(o);
         Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
         Gdiplus::SolidBrush ink(Gdiplus::Color(255,232,237,242)); Gdiplus::Pen outline(dark,std::max(1.f,1.4f*scale));
         // Every road pixel, other parts of the circuit included: a label may touch none of them, nor another label.

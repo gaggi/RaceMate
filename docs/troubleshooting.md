@@ -14,17 +14,29 @@
 
 After Preview is off, disconnected overlays hide automatically. A transparent Track Map intentionally hides its panel, header and footer.
 
-## Side Warning, Radar or Traffic do not show
+## Side by Side, Radar or Traffic do not show
 
 | Check | Why |
 | --- | --- |
 | The overlay's switch under **Overlays** | All three are off by default |
 | You drive your own car | Not while spotting, in replays or in the garage; in the pits Traffic shows nothing and the Radar only cars in the pit lane |
-| A car is near | Side Warning: the spotter reports one beside you. Radar: a car within its range, unless **Always while you drive** is on. Traffic: a car within its seconds behind |
+| A car is near | Side by Side needs a spotter report. Radar needs a car within range unless **While you drive → Always** is selected. Traffic needs a car within **Gap behind**. |
 | Traffic's **Faster classes only** | On by default: only classes at least 2 % quicker by iRacing's class lap estimate. In a one-class race nothing qualifies; switch it off to see every car behind |
 | Preview or **Move** | All three show then, so you can see them and place them |
 
-Radar lanes and the Side Warning come from iRacing's spotter; without it (off the track, or just joined) lanes are guessed from overlapping cars. See [Overlays](overlays.md#radar).
+Radar lanes and Side by Side come from iRacing's spotter; without it (off the track, or just joined) lanes are guessed from overlapping cars. See [Overlays](overlays.md#radar).
+
+## SLIP stays dark or flashes too often
+
+- **No lamps at all.** Enable **Driving Indicators** and the individual lamps in the active layout. Use **Move** to check placement. **Always visible** with **Inactive opacity** above 0% shows a dim lamp while driving with the required data. Replay, the garage and towing suppress live indications.
+- **No flash on a straight.** Drive steadily in the selected gear first. The estimate needs RPM, gear and ground speed. Test above 25 km/h with at least 25% throttle, clutch engaged and brakes released. TC may catch the slip before RPM rises enough. Try **High 3%** for smaller rises.
+- **Too many flashes on kerbs.** Try **Low 10%** or raise the **Custom** threshold. Sideways motion can still trigger SLIP in corners. See [Wheelspin sensitivity](overlays.md#wheelspin-sensitivity).
+- **A flash is too short to see.** Increase **Hold time**. This changes how long a pulse stays visible without changing its trigger.
+- **Changing ABS or TC does nothing.** [Adjustments](overlays.md#adjustments) displays dial changes. The ABS lamp needs an active ABS signal from the car.
+
+## An overlay uses an unexpected font
+
+Check **Window → Font** on that instance. Choose **Default** to follow **Settings → Appearance → Default overlay font**. A saved font missing on this PC falls back to Segoe UI. Install the original family and restart RaceMate, or choose another under **More fonts…**. The picker filters out unsuitable families. Side by Side and Stream Cover have no font setting. See [Overlay fonts](layouts-and-settings.md#overlay-fonts).
 
 ## RaceMate is not connected
 
@@ -42,7 +54,7 @@ A red border means that overlay's settings page is open. The dashed yellow borde
 
 ## A layout keeps changing or the wrong one is active
 
-Check layout conditions and their order. The first matching layout wins after a situation is stable for one second. Put Garage/In car/Out of car layouts above an Always layout at the end. If no layout applies, every overlay is hidden. A manual choice lasts until the situation changes; then automatic selection can apply again.
+Check **Active when** and **Session** on each layout. [All matching layouts](layouts-and-settings.md#matching-layouts) run together, regardless of list order. If an overlay appears twice, check both **Always** and the layout for your current situation. Selecting a layout opens it for editing. A yellow **Preview** badge identifies sample data.
 
 Each layout owns its content settings. If a column or module seems to revert, confirm that you are editing the intended layout and instance.
 

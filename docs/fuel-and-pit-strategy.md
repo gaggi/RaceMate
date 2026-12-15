@@ -10,7 +10,7 @@ RaceMate measures fuel used between line crossings. A sample must be a complete 
 
 By default the **average of the last 10 counted laps** drives range, refuel requirements, the pit window and targets. It can operate with fewer than ten samples: **AVG 10 (3)** means only three eligible laps have been collected. The reduced sample count is shown in gray.
 
-**Settings → Fuel strategy → Consumption to plan with** chooses that basis: **Avg 10**, **Avg 5** (the last 5 counted laps, quicker to follow a change of pace or fuel saving), or **Manual**. Manual sets the litres per lap by hand on a slider, 0.50 to 10.00 L in steps of 0.05; it counts from the first lap on, before any lap is measured, and stays until you change it. The Fuel Calculator highlights the figure in use; by hand, none.
+Choose **Settings → Fuel strategy → Fuel use per lap**. **Avg 10** smooths out individual laps. **Avg 5** responds sooner to a change in pace or fuel saving. **Manual** reveals the **Manual consumption** slider, from 0.50 to 10.00 litres per lap in steps of 0.05. It applies from the first lap and stays until you change it. The Fuel Calculator highlights the selected average only when using measured consumption.
 
 Consumption figures can also show the last lap, 3-lap and 5-lap averages, race average, minimum and maximum. These are selectable display figures; choosing a different visible figure does not replace the planning basis.
 
@@ -91,7 +91,7 @@ In a multiclass race the leader is the overall leader, usually in the fastest cl
 
 The current lap keeps counting with your car while a teammate drives it.
 
-The leader metrics work before your fuel consumption is learned. They are available in every overlay's header/footer, as separate Fuel Calculator modules and as optional race information in Race Control.
+The leader metrics work before your fuel consumption is learned. They are available in [supported headers and footers](layouts-and-settings.md#headers-and-footers), as separate Fuel Calculator modules and as optional race information in Race Control.
 
 ### Why a fractional lap matters
 
@@ -111,13 +111,15 @@ The optional **Fuel to finish (FUEL)** column is available independently in Rela
 | Yellow SAVE | Finishing falls within the configured additional fuel-saving allowance |
 | Blank | Insufficient modeled range or unavailable/unsupported evidence |
 
-**Settings → Laps opponents can gain by saving** is a slider from 0 to 10 laps and defaults to **+3**. The allowance is converted to time using your pace. It affects yellow SAVE only; green END still uses normal full-tank range.
+Under **Settings → Opponent fuel estimate**, **Extra laps from fuel saving** ranges from 0 to 10 laps and defaults to **+3**. RaceMate converts that allowance to time using your pace. It affects yellow SAVE only. Green END still uses normal full-tank range.
 
 This is not a measurement of another car's fuel. RaceMate assumes a full tank at an observed race start or the exit from a completely observed service visit with at least two stationary seconds. It combines your restricted tank capacity, at least three clean consumption samples and your pace to estimate a full-tank duration. It then subtracts that opponent's elapsed stint time and compares the remainder with its projected time to finish.
 
 The calculation applies only to supported opponents in your class; your own row and other classes remain blank. Drive-throughs, towing, telemetry gaps, replays and unobserved starts cannot establish a refill. No separate caution-phase adjustment is applied. Different tank capacities, consumption, partial fills and fuel saving can make the forecast optimistic even within the same class.
 
 ## Pit exit estimate
+
+Open **Settings → Pit stop estimate** to review pit lane loss and service times. To see the forecast alongside the cars you may rejoin, enable **Standings → Markings → Pit exit row**.
 
 The pit exit model asks: **Where would your car rejoin if you boxed now?** It needs a race, your car on track and your car outside the pit lane.
 

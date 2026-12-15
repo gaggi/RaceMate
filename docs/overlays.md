@@ -12,9 +12,10 @@
 | [Pit Assist](#pit-assist) | Limiter state, pit lane progress and setup adjustments in the pit lane | 10 Hz |
 | [Weather](#weather) | Current conditions, history and wind | 1 Hz |
 | [Track Map](track-map.md) | Car locations on a Map, Circle or Line | 20 Hz |
-| [Side Warning](#side-warning) | Bars at the screen edges while a car is beside you | 20 Hz |
+| [Side by Side](#side-by-side) | Bars at the screen edges while a car is beside you | 20 Hz |
 | [Radar](#radar) | The cars around yours from above, lanes beside you estimated | 20 Hz |
 | [Traffic](#traffic) | Faster cars close behind you, with their gap | 10 Hz |
+| [Driving Indicators](#driving-indicators) | ABS intervention and estimated slip under power | On change |
 | [Adjustments](#adjustments) | An in-car adjustment you make, big for a moment | 20 Hz |
 | [Lap Times](#lap-times) | Your last laps with the gap to your best, the stint average and your best lap | 2 Hz |
 | [Stream Cover](#stream-cover) | Your picture over the garage screen in OBS, so viewers don't see your setup | 5 Hz |
@@ -40,9 +41,9 @@ The **gap** is an estimated driving time: how long the car behind needs to get t
 
 ### Relative settings
 
-![Relative settings with row count, gap precision and color options](images/relative-settings.png)
+![Relative settings with screen and OBS output, size, font, opacity, anchor corner and refresh rate](images/relative-settings.png)
 
-*The Relative page starts with where it shows, then row and gap options; its window settings come last. Scroll down for the columns, their order and their expanded options. Every Relative instance has its own settings.*
+*Each Relative has its own settings. The current page starts with Name, Output and Window. Scroll down for Rows, Markings, Columns, Header and footer.*
 
 | Setting | What it does |
 | --- | --- |
@@ -76,8 +77,8 @@ The Standings show the race order. In races, cars are ranked by their progress; 
 | --- | --- |
 | Leaders, Drivers ahead, Drivers behind | Three sliders: how many cars from the top of your class (0 to 10), and how many directly ahead of and behind the reference car (0 to 20 each), are listed. In the combined view the same numbers apply to the whole field. A dotted line marks where positions are skipped, so a short table still shows the leaders and your surroundings. |
 | Other classes | A slider, with separate classes: how many cars every other class shows from its leader, at least; default 3. With 0 a class shows only its header, so you still see how many cars it has. |
-| Classes | **Separate classes**: one section per class with its own leader, positions counted within the class, and a header with the number of cars and the class strength of field (**SOF**). **Combined overall standings**: one list for the whole field with overall positions. |
-| Only my class | Shows only the class of your car, or of the car you watch. |
+| Classes | **Separate** groups cars by class with class positions and a header for each group. **Combined** lists the whole field in overall order. |
+| My class only | Show only cars in your class or the class of the car you are watching. |
 | Gap decimals | Decimal places of the gap and the interval, 0 to 3; default 1. For thousandths in qualifying and tenths in races, use a layout for each [session](layouts-and-settings.md#automatic-layouts). |
 | Live positions and gaps | Updates positions, gaps and intervals continuously from track position, with measured gaps: how long ago the car ahead was where the car behind is now, as on Formula 1 timing screens; a lapped car adds whole laps at the leader's pace. Off: they change only when cars cross the start/finish line, as iRacing reports them. |
 | Show + before gaps and intervals | Off by default; both always count behind the leader or the car ahead. |
@@ -95,13 +96,17 @@ The sliders **Drivers ahead of the pit exit row** and **Drivers behind the pit e
 
 ## Table columns
 
-Relative and Standings use the same set of columns. Each overlay has its own choice of columns, order and formats. In the column list, every column has a switch, Position and Gap included. Drag a column up or down by the six dots at its left to change the order; a hidden column keeps its place. **Copy to another table** gives another Relative or Standings the same columns in the same order with their options; columns only that table has keep their setting and place. Between a Relative and a Standings, the Relative keeps its own Best and Last switches and Position option, and the Standings their Best, Last, Laps and Gained switches; between two of a kind these go too. Rows, gap decimals and other settings outside the columns stay. Columns with an arrow on the right have further options when expanded.
+Relative and Standings each have their own column selection, order and formats. Every column has a switch, including Position and Gap. Drag the six dots on the left to reorder a column. Hidden columns keep their place. Expand the arrow on the right for additional options.
+
+Use **Columns → Copy to another table → Copy to...** to copy shared columns, their order and formatting. When copying between Relative and Standings, each keeps its own Best and Last switches. Relative also keeps its Position option and Standings keeps Laps and Gained. Two tables of the same kind copy those settings too. Row counts and gap decimals stay unchanged.
+
+**Header and footer → Column headings** controls the labels above the rows. Turn it off to let columns shrink to the width of their values.
 
 | Column (heading) | What it shows | Options when expanded |
 | --- | --- | --- |
 | Position (P) | Race position. | Relative: **In class** (default) or **Overall**, see [Position in the Relative](#position-in-the-relative). Standings: follows the **Classes** view. |
 | Car number (#) | Car number in a box in the class color. | – |
-| Driver | Driver name, with the status badge after it, see [Status badges](#status-badges). The badge belongs to the name and moves with it. | Name format: **First name Last name**, **F. Last name** or **F Last name**. **Status badge after the name** on or off, and which flags it shows: **Black flag**, **Slowdown**, **Required repairs**. |
+| Driver | The driver's name, optionally followed by a [status badge](#status-badges). | Choose **First name Last name**, **F. Last name** or **F Last name**. |
 | Gap (GAP) | Relative: time to the reference car. Standings: time behind the class leader, or laps (`1 L`) when lapped. Decimals under **Gap decimals** on each table's page. | – |
 | Interval (INT) | Time to the car directly ahead, also when that car is not listed. Standings only; decimals as for the gap. | – |
 | Best lap / Last lap | Fastest lap of this session and the most recent lap. | – |
@@ -111,31 +116,33 @@ Relative and Standings use the same set of columns. Each overlay has its own cho
 | Safety and iRating (RATING) | iRating in a badge colored like the license class. | Short view in thousands. |
 | iRating change (iR ±) | Estimated iRating gain or loss if the race ended in the current order. | – |
 | Car brand (CAR) | Manufacturer logo, name, or both; the first letter where no logo exists. | **Show logo**, **Show name**. |
-| Team name (TEAM) | The car's team in team events; iRacing repeats the driver's name in solo events. Off by default. | **Status badge after the team name** (off by default), with the same flags as Driver. While it shows, the badge moves from the driver's name to the team name, so you can switch Driver off and keep the badges. |
+| Team name (TEAM) | The car's team in team events. iRacing repeats the driver's name in solo events. Off by default. | Set the [status badge](#status-badges) under **Markings**. |
 | Tires | D for dry, W for wet, or the compound initial such as S/M/H for cars with several compounds. | – |
 | Laps since stop (STINT) | Laps since the last stop or the start, for example `L12`; `L-` until RaceMate has seen one. | – |
 | Pit stops (STOPS) | Stops observed in this race; `?` when RaceMate joined late and may have missed some. | – |
 | Last pit lap (PIT LAP) | Lap of the last observed pit entry. | – |
 | Pit lane time (PIT TIME) | Time from pit entry to pit exit. | – |
 | Pit stop time (PIT STOP) | Estimated time standing in the pit stall, marked `≈`. | – |
-| Sector times (S1, S2 … or S1.1, S1.2 …) | One column per sector with its observed time, colored green (personal best), purple (class best this session) or yellow (slower). A new S1 clears the previous lap's later sectors; see [sector timing](sector-timing.md). | **Sector detail**: SDK sectors or 3 mini-sectors per sector. **Show**: **Times**; **Gap to the class best**, the class best in purple and everyone else in red by how far off it; or **Gap to you**, your row with times and everyone else green where slower than you and red where faster. |
+| Sector times (S1, S2 … or S1.1, S1.2 …) | One column per sector or mini-sector. A new S1 clears the previous lap's later sectors. | **Sector detail** selects the number of splits. **Show** selects **Times**, **Gap to the class best** or **Gap to you**. See [sector comparisons and colours](sector-timing.md#relative-and-standings). |
 | Fuel to finish (FUEL) | For cars of your class: green **END** if they can reach the finish at normal consumption, yellow **SAVE** if only with fuel saving; see the [strategy guide](fuel-and-pit-strategy.md#opponent-fuel-end-and-save). | – |
 | Completed laps (LAPS) | Laps completed instead of the current lap number. Standings only. | – |
 | Positions gained (GAIN) | ▲/▼ places won or lost against the starting grid. Standings only. | – |
 
 ### Status badges
 
-Only one driver status is displayed, with this priority:
+Under **Markings → Status badges**, select **After driver name**, **After team name**, both or neither. Each badge follows its column. **Black flag**, **Slowdown** and **Required repairs** apply to both badges. Older layouts that showed a badge only after the team name keep that appearance.
+
+Both badges show the same status in this order of priority.
 
 ```text
-PIT > TOW > BLACK/DQ > REPAIR > SLOW > OUT > AI
+PIT > TOW > DQ > BLACK > REPAIR > SLOW > OUT > AI
 ```
 
-**AI** marks an AI driver, only in a field of humans and AI; in a race against the AI alone everyone else would carry it. AI drivers show **AI** instead of an iRating, and they are left out of the SOF, the average iRating and the iRating change.
+**AI** marks a computer-controlled driver when the field includes both human and AI drivers. A higher-priority status such as **PIT** temporarily replaces the badge. The iRating column shows **AI** for these drivers. They are excluded from SOF, average iRating and iRating changes.
 
 **Pace car.** While the pace car is out on the circuit, the Relative lists it as **Pace Car** with a yellow **PACE** badge and its distance, without a position, number or other values. In the pits it is not shown; the Standings never list it.
 
-**OUT** lasts from an observed pit exit until the next line crossing. Towing is taken from the SDK for your car and inferred for others from a direct return to the stall. The badge and its black flag, slowdown and repair indicators are switched in the expanded **Driver** column row, or in the **Team name** row to show the badge after the team name instead. An inferred status is limited by what RaceMate has actually observed.
+**OUT** lasts from an observed pit exit until the next line crossing. Towing is taken from the SDK for your car and inferred for others from a direct return to the stall. An inferred status is limited by what RaceMate has actually observed.
 
 ## Fuel Calculator
 
@@ -187,7 +194,7 @@ After pit exit it hides when the limiter is off. If the limiter remains on, the 
 
 **Pit lane progress** is enabled by default. A strip under the limiter bar shows the pit lane from before the entry to past the exit: your car, **your box** in yellow, the entry and exit lines, and an orange **brake point**. The line below says what comes next, with your speed against the pit speed limit. The strip keeps its start from the moment it appears, so it doesn't shift when you reach the entry.
 
-**Countdown** counts in metres along the lap by default; **Seconds** counts in tenths of a second at your current speed, and in metres again when you are nearly stopped.
+**Countdown in** defaults to **Metres** along the lap. Choose **Seconds** for tenths of a second at your current speed. When you are nearly stopped, the display switches back to metres.
 
 | Phase | Text |
 | --- | --- |
@@ -203,21 +210,21 @@ The entry brake point uses your car's deceleration, measured from your own braki
 
 **Setup changes** is enabled by default. In the pit lane it lists supported adjustments that differ from the loaded setup, showing current and setup values: brake bias, ABS, traction control, throttle map, fuel mixture and engine braking where available. If a dial already differs when you enter the car, RaceMate treats it as not comparable for that car and leaves it out.
 
-## Side Warning
+## Side by Side
 
-![Side Warning bar at the left screen edge while a car is beside you](images/side-warning.png)
+![Side by Side bar at the left screen edge while a car is beside you](images/side-warning.png)
 
-Two narrow bars, by default at the left and right edge of the screen, light up while a car is beside you: the left bar for a car on your left, the right bar for one on your right. They show **only while you drive your own car**, as iRacing's spotter reports it (`CarLeftRight`), and stay lit 300 ms after the side clears so they don't flicker. The Side Warning is off by default; switch it on under **Overlays**.
+Enable **Side by Side** under **Overlays**. It starts off by default. When iRacing's spotter reports a car alongside you (`CarLeftRight`), a narrow bar lights up on the corresponding edge of your screen. The bars work **only while you drive your own car**. Each stays lit for 300 ms after its side clears to prevent flicker.
 
 | Appearance | Meaning |
 | --- | --- |
 | Red bar | A car beside you on that side |
 | Two red stripes | Two cars on that side |
-| Amber block | Where the car beside you is along your car: higher when it is ahead, lower when behind. The bar spans 7 m either way |
+| Amber block | The estimated position of the car beside you. The block moves up when the car is ahead and down when it is behind. The bar spans 7 m in each direction. |
 
-The spotter tells the side, but not which car is there. RaceMate takes the nearest car within 10 m along the lap as the one beside you. With cars on both sides their lap distance cannot tell which is where, so neither bar shows a block then. **Where the car beside you is** switches the block off.
+The spotter tells the side, but not which car is there. RaceMate takes the nearest car within 10 m along the lap as the one beside you. With cars on both sides their lap distance cannot tell which is where, so neither bar shows a block then. Turn off **Show car position** to hide the block and keep the warning bars.
 
-The bars stay centred on their monitor. **Distance between the bars** sets how far apart their outer edges are, as a share of the screen width: 100 % puts them at its edges, down to 20 % for bars close beside the middle of the screen. Drag either bar up or down, or onto another monitor: they go over as soon as the mouse is on it, and the other bar follows at the same height. Size, opacity and rounded corners apply to both, and both get the same frame while overlays are moved or the page is open. Both bars show while overlays are moved, in grey when nobody is beside you. The Side Warning has no header or footer.
+**Distance between the bars** centres the pair on your monitor. At 100% the bars sit at the screen edges. Reduce it to bring them towards the centre, down to 20% of the screen width. Drag either bar up, down or onto another monitor and the other follows at the same height. Size, opacity and rounded corners apply to both. In Move mode, both bars are visible and turn grey on a clear side. Side by Side has no header or footer.
 
 ## Radar
 
@@ -229,7 +236,7 @@ The cars around yours from above: your car in the middle, outlined in yellow, th
 | --- | --- |
 | Background and frame | On: a panel like the other overlays. Off: transparent, only cars, guides and distances over the game |
 | Range | 10, 20 (default), 30 or 40 m ahead and behind |
-| When it shows | **With cars near** (default): while you drive and a car is within range, until 2 s after the last one left it. **Always while you drive** |
+| While you drive | **Cars near** (default) shows the radar until 2 s after the last car leaves its range. **Always** keeps it visible even with no nearby cars. |
 | Distances | The gap bumper to bumper to the nearest car ahead and behind, in any lane, beside it on the outer side; with one decimal under 10 m |
 
 It shows only while you drive your own car, not while spotting or in replays; both settings for when it shows apply to that. While overlays are moved or previewed it always shows.
@@ -241,7 +248,7 @@ It shows only while you drive your own car, not while spotting or in replays; bo
 - A car keeps its lane for 3 s after it was last beside you, and as long as it is within 8 m of you or beside another car. Only then does it count as in your lane, so cars don't jump into your lane while overtaking or being overtaken.
 - Two cars in your lane, ahead or behind, that overlap each other must be side by side: they are drawn half a lane to either side, and stay so until they no longer overlap at all. Each keeps the side it was last on, beside you or beside another car; otherwise the one ahead goes left. A third car in such a row goes beside its neighbour.
 
-A car that changes lane glides across in about a quarter of a second. Cars in the pit lane appear only while you are in it too. Like the Side Warning, the Radar has no header or footer.
+A car that changes lane glides across in about a quarter of a second. Cars in the pit lane appear only while you are in it too. Like Side by Side, the Radar has no header or footer.
 
 ## Traffic
 
@@ -253,12 +260,44 @@ After irdashies' *faster cars from behind*: the cars of faster classes close beh
 | --- | --- |
 | Background and frame | Off (default): transparent, only the boxes over the game. On: a panel like the other overlays |
 | Cars | 1 (default), 2 or 3 boxes, the closest ones |
-| Within … s behind | 1, 2, 3 (default) or 5 s: it shows while a car is that close behind you |
+| Gap behind | Show cars within 1, 2, 3 (default) or 5 seconds behind you |
 | Faster classes only | On (default): only classes whose estimated lap (`CarClassEstLapTime`) is at least 2 % quicker than yours. Off: every car behind you |
 
 A car counts as behind by its position on track. The gap is the Relative's: the time that car needs to reach you, at its own pace on its last clean lap, so a faster class shows when it is there. Before it or its class has a clean lap, the Relative's first-lap gap. Traffic takes no car length off. Cars in the pits are left out, and nothing shows while you are in them.
 
-It shows while you drive your own car and a car is within the gap, and half a second after, so it doesn't flicker at the edge. While overlays are moved or previewed it always shows. Like the Side Warning and the Radar, Traffic has no header or footer.
+It shows while you drive your own car and a car is within the gap, and half a second after, so it doesn't flicker at the edge. While overlays are moved or previewed it always shows. Like Side by Side and the Radar, Traffic has no header or footer.
+
+## Driving Indicators
+
+![ABS active and SLIP dimmed to 15% over a checkerboard that represents the game](images/driving-indicators.png)
+
+Enable **Driving Indicators** under **Overlays**. It starts off in each layout. Each lamp has a fixed position, so you can tell which one lit up at a glance. To place them separately, add a second instance and enable one lamp in each.
+
+- **ABS** lights up in amber when iRacing reports `BrakeABSactive`. Changing the ABS setting does not trigger it.
+- **SLIP** lights up in cyan for estimated loss of grip under power. RaceMate checks sideways motion relative to forward speed and yaw rate. It also learns the normal relationship between engine RPM and ground speed in each gear to detect wheelspin on straights. This estimate cannot confirm a traction control intervention.
+
+**Only when active** hides the lamps between events. **Always visible** keeps them dim while you drive. **Inactive opacity** sets their brightness relative to the active lamp, initially 15%. A lamp stays hidden if its telemetry is unavailable. **Hold time** keeps a pulse visible for another 150 ms by default, adjustable from 0 to 500 ms. You can change each colour, stack the lamps vertically and add a dark background. Preview and Move show sample lamps for positioning.
+
+### Wheelspin sensitivity
+
+Open **Overlays → Driving Indicators**, enable **SLIP** and start with **Normal 6%**. If the lamp comes on too often, choose **Low 10%**. For an earlier warning, try **High 3%**. Each instance has its own setting.
+
+![Driving Indicators settings with SLIP enabled and the custom wheelspin threshold set to 8%](images/wheelspin-settings.png)
+
+RaceMate learns the usual engine RPM for your speed in each gear. The percentage is how far the engine can rev above that value before SLIP lights up on a straight. **A smaller percentage gives an earlier warning.** The percentage describes excess RPM. It does not measure tyre slip or the strength of a traction control intervention.
+
+| Wheelspin sensitivity | RPM above the learned value | When to use it |
+| --- | --- | --- |
+| Low | 10% | Show more pronounced wheelspin. This matches the previous fixed threshold. |
+| Normal | 6% | Start here. This is also the default for layouts without a saved sensitivity. |
+| High | 3% | Pick up smaller changes. Kerbs and drivetrain movement may trigger extra flashes. |
+| Custom | 2–15% | Adjust **Wheelspin threshold** in steps of one percentage point. Switching to a preset keeps your custom value. |
+
+For example, at a speed where RaceMate expects 4,000 RPM in third gear, 4,280 RPM is 7% higher. If that difference lasts at least 30 ms, **Normal** and **High** light up. **Low** stays dark. Traction control can cut power before the engine reaches the threshold, so a TC intervention may produce no flash.
+
+SLIP needs at least 25% throttle and about 25 km/h. Braking, ABS activity, a disengaged clutch and pit lane suppress the estimate. The RPM check pauses for 200 ms after a shift and needs about 150 ms of steady running to learn a new gear. Very brief events and wheelspin before that gear has been learned can go undetected.
+
+The sensitivity affects only the RPM check. **Sideways slides** can still light SLIP at any setting, and **ABS** works independently. To make a short flash easier to see, increase **Hold time**. See [SLIP troubleshooting](troubleshooting.md#slip-stays-dark-or-flashes-too-often).
 
 ## Adjustments
 
@@ -269,8 +308,8 @@ When you change an in-car adjustment while you drive, such as ABS, traction cont
 | Setting | Choices |
 | --- | --- |
 | Where it shows | Its own window (default), placed and sized like the other overlays and hidden until you change a dial. Or in place of the **Relative**, **Standings**, **Fuel Calculator** or **Weather**: every one of them that is shown shows it instead for that moment, at its own size, on the dial's color |
-| For … s | 1, 2, 3 (default), 4 or 5 s after your last change |
-| Sample | **Show** displays ABS 4 for that long, as a change would |
+| Display duration | 1, 2, 3 (default), 4 or 5 s after your last change |
+| Preview | **Show** displays ABS 4 for that long, as a change would |
 | Previous value | Off (default). On: **was 3** under the value. It is the value before your first change, so two steps from 3 down to 1 read **1**, **was 3** |
 | Countdown bar | Off (default). On: a bar along the bottom shrinks until the overlay hides |
 | Brakes, Traction, Chassis, Engine, Hybrid | Which dials it shows, all by default |
@@ -291,27 +330,40 @@ For the first 2 s after you get in, the dials settle to the setup and nothing sh
 
 ![Lap Times with ten laps, a caution lap, the best lap in purple and the stint average](images/lap-times.png)
 
-Your last laps, newest at the top: the lap, its time and its gap to what you compare with, green where faster and red where slower. Your best lap is purple. With **Sectors** on, a column per sector of the track follows: each sector's time, your best of each in purple, its gap, or both one above the other. Laps that do not count are grey and marked: **PIT** for laps through the pit lane, the in-lap and the out-lap, **CAUTION** for laps under a full-course caution, **RESET** for laps interrupted by an active reset, a tow or a replay. Every lap you complete is listed; an interrupted lap iRacing gives no time for shows a dash. Laps you rewind with an active reset leave the list and appear again when you drive them. Under the laps, **STINT AVG** is the average of the counted laps since you last left the pits, with how many there were, and **BEST** your fastest counted lap of the session.
+Lap Times lists your most recent laps first. A green gap means you were faster than the selected reference, red means slower, and purple marks your best time. With **Sectors** enabled, each sector has a column for its time, gap or both.
+
+**Which laps count** explains why only whole laps at racing speed contribute to **BEST** and **STINT AVG**. BEST is your fastest counted lap of the session. STINT AVG shows the average and number of counted laps since leaving the pits. Grey rows stay visible with a reason, even when **Gap** is off.
+
+| Mark | Why the lap was excluded |
+| --- | --- |
+| PIT | Pit lane, including the in-lap and out-lap |
+| CAUTION | Full-course caution |
+| RESET | Active reset, tow or replay interruption |
+
+An interrupted lap without a reported time shows a dash. Rewinding with an active reset removes later laps from the list until you drive them again.
 
 | Setting | Effect |
 | --- | --- |
 | Laps shown | 3 to 10 |
-| Gap | The gap beside each lap, and PIT, CAUTION and RESET; off, the overlay is narrower |
-| Sectors | **Off**, **Times**, **Gaps** or **Both**; a column per SDK sector |
-| Compared with | What the gaps of laps and sectors are against: **Your best lap** or the **Class best** of this session as they stood before the lap, or one of iRacing's delta bar references: **best lap** and **optimal lap** from any session, **session best**, **session optimal** and **last lap** |
+| Gap | Show the difference beside each lap. Switching it off makes the overlay narrower and keeps **PIT**, **CAUTION** and **RESET** beside the lap number. |
+| Show reference in header | Show the reference for lap or sector gaps on the right of the header when space allows. On by default. |
+| Column headings | Label the lap, time, gap and visible sectors. Off by default. |
+| Sectors | **Off**, **Times**, **Gaps** or **Both**; a column per iRacing sector |
+| Lap reference | What the gaps of laps and sectors are against: **Your best lap** or the **Class best** of this session as they stood before the lap, or one of iRacing's delta bar references: **best lap** and **optimal lap** from any session, **session best**, **session optimal** and **last lap** |
 | Stint average, Best lap | The two values under the laps |
 
 Times are iRacing's own lap times; until iRacing reports one, about a second after the line, the time RaceMate measured from line to line, which also stays when iRacing reports none. Gaps against an iRacing reference come from iRacing's delta: a sector's gap is how much the delta changed over it, the lap's the delta at the line; without a valid reference, as before your first lap on a car and track, they stay empty. Sector times are measured between the frames around each split. A new session, driver or event starts the list again. Lap Times is off in a new layout: add it with **Add overlay**, or switch it on in the list.
 
 ## Stream Cover
 
-Covers the garage screen in your stream while you work on the setup. It shows only while iRacing's garage (setup) screen is open, and while overlays are moved or previewed so you can see it. A new Stream Cover goes to OBS only: on your own screen it would hide the setup you are working on. Switch on **Screen** under **Shows on** if you want to see it there too.
+Stream Cover hides your setup from viewers while iRacing's garage screen is open. It also appears in Move and Preview for positioning. A new Stream Cover defaults to **OBS** so you can still see the setup. Choose **Both** under **Output** to cover your screen as well. **Screen** alone stops sending the cover to OBS.
 
 | Setting | Effect |
 | --- | --- |
 | Picture | **Choose...** a PNG, JPG, BMP or GIF; the cover then takes its proportions at its width. The cross removes it. Without a picture the cover shows the Switch-It Racing lettering on a dark panel. A moved or deleted file is marked **Not found**. |
-| Fitting | **Fill** covers the whole area and cuts the picture at the edges where the shapes differ; **Whole** shows all of it on the dark panel. |
-| Width, Height | Its size in pixels, 160 to 3840 by 90 to 2160, at first 1220 by 630 in the middle of your main monitor; **Match** sets the height to the picture's proportions again. **Size** under Window scales it further. |
+| Image fit | **Fill** covers the whole area and cuts the picture at the edges where the shapes differ; **Whole** shows all of it on the dark panel. |
+| Width, Height | Set the size in pixels, 160 to 3840 by 90 to 2160. It starts at 1220 by 630 in the middle of your main monitor. **Size** under Window scales it further. |
+| Aspect ratio | With a picture selected, choose **Match** to restore its aspect ratio at the current width. |
 
 In OBS, add its Spout2 source (see [OBS output](#obs-output-spout2)) above your game capture, then move and size it there over whatever the setup shows. While the garage screen is closed the source sends nothing, so the game shows through. It has no header or footer.
 
@@ -371,11 +423,10 @@ replace the desktop renderer.
 1. Install the [OBS Spout2 plugin](https://github.com/Off-World-Live/obs-spout2-plugin)
    matching your OBS installation and restart OBS.
 2. In RaceMate's Overlays page, click an overlay in the list and set
-   **Shows on** to **OBS** or **Both**. The sender name appears below it. Layout previews are for the screen only; OBS output requires live SIM data.
+   **Output** to **OBS** or **Both**. The sender name appears below it. Layout previews are for the screen only; OBS output requires live SIM data.
 3. In OBS, add a **Spout2 Capture** source and select **RaceMate - Default - Relative**
-   (or **RaceMate - your layout name - your overlay name**). Every sender includes
-   both display names, including the Default layout. Renaming either updates the
-   sender label; select its new name in OBS afterward. RaceMate sends premultiplied
+   (or the sender name shown under **Output**). Renaming the layout or overlay
+   changes the sender label. Select the new name in OBS afterward. RaceMate sends premultiplied
    alpha; select the corresponding premultiplied composite mode in OBS. Set
    **OBS alpha** under **Window** to **Straight** only when using OBS's straight-alpha
    **Default** mode. **Opaque** ignores transparency.
@@ -383,16 +434,16 @@ replace the desktop renderer.
    as `SpoutAlphaMode` in that overlay's INI section. The diagnostic environment
    override `RACEMATE_SPOUT_ALPHA` accepts `premultiplied` or `straight`.
 4. Position and scale the source independently in OBS. Choose **OBS** under
-   **Shows on** if it should appear only in OBS; **Off** makes the overlay inactive.
+   **Output** if it should appear only in OBS; **Off** makes the overlay inactive.
 
 Each instance has its own source and shares its content, size, opacity, refresh
 rate and visibility conditions with RaceMate. To use different content in the
-stream, add a second overlay instance where the overlay type supports instances,
-configure it separately and set its **Shows on** to **OBS**.
-All currently matching layouts are exported independently. Layouts selected for editing do not replace running stream layouts. **Hide** in the status bar clears your screen only; OBS keeps its sources. **Pause OBS** (status bar, tray menu or Ctrl + Alt + Shift + O) stops every OBS source and leaves your screen as it is. In the overlay list a pill marks the overlays that go to OBS: **OBS** or **Screen + OBS**.
+stream, add a second overlay instance,
+configure it separately and set its **Output** to **OBS**.
+All matching layouts send their sources independently. Selecting a layout for editing leaves running stream layouts in place. **Hide** in the status bar clears your screen only. **Pause OBS** (status bar, tray menu or Ctrl + Alt + Shift + O) stops every OBS source and leaves your screen as it is. Look for **OBS** or **Screen + OBS** under the overlay name in the list.
 Conditional overlays disappear when their conditions no longer apply.
-Side Warning exports both bars next to each other in one image; crop/duplicate
-the source in OBS to place the bars separately.
+
+**Side by Side** exports both bars next to each other. Duplicate the source in OBS and crop each copy to place the bars separately. Existing OBS sources can keep the earlier **Side Warning** name so saved scenes continue to work. New sources use **Side by Side**. Check **Output** for the exact sender name.
 
 RaceMate and OBS must use the same GPU: OBS can open the image only on the GPU
 it was made on. With two GPUs, such as a gaming laptop or a desktop with graphics

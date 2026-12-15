@@ -31,6 +31,7 @@
 #include <ctime>
 #include <list>
 #include <map>
+#include <memory>
 #ifdef WIN32_LEAN_AND_MEAN
 #undef WIN32_LEAN_AND_MEAN
 #endif
@@ -46,16 +47,18 @@ bool spoutPremultiplied=true;
 // The settings windows' page and text colors, light or dark: the current theme's.
 const COLORREF& Background=UiTheme::Background; const COLORREF& Text=UiTheme::Text;
 constexpr UINT TrayMessage=WM_APP+1;
-enum OverlayKind { RelativeKind, StandingsKind, FuelKind, PitLimiterKind, WeatherKind, TrackMapKind, SideWarningKind, RadarKind, TrafficKind, AdjustmentsKind, StreamCoverKind, LapTimesKind };
-constexpr int OverlayCount=LapTimesKind+1;
+enum OverlayKind { RelativeKind, StandingsKind, FuelKind, PitLimiterKind, WeatherKind, TrackMapKind, SideWarningKind, RadarKind, TrafficKind, AdjustmentsKind, StreamCoverKind, LapTimesKind, IndicatorsKind };
+constexpr int OverlayCount=IndicatorsKind+1;
 constexpr bool IsTable(int kind) { return kind==RelativeKind || kind==StandingsKind; }
-const wchar_t* Titles[]={L"Relative",L"Standings",L"Fuel Calculator",L"Pit Assist",L"Weather",L"Track Map",L"Side Warning",L"Radar",L"Traffic",L"Adjustments",L"Stream Cover",L"Lap Times"};
-const wchar_t* Sections[]={L"Relative",L"Standings",L"Fuel Calculator",L"Pitlimiter",L"Weather",L"Track Map",L"Side Warning",L"Radar",L"Traffic",L"Adjustments",L"Stream Cover",L"Lap Times"};
-// The Side Warning's place is its left bar's, at the screen's left edge; the right bar mirrors it.
-constexpr POINT DefaultPositions[]={{40,120},{480,120},{40,470},{40,720},{40,820},{960,120},{8,380},{860,560},{840,420},{840,240},{480,240},{1300,420}};
+const wchar_t* Titles[]={L"Relative",L"Standings",L"Fuel Calculator",L"Pit Assist",L"Weather",L"Track Map",L"Side by Side",L"Radar",L"Traffic",L"Adjustments",L"Stream Cover",L"Lap Times",L"Driving Indicators"};
+// Keep the original section names for settings and exported layouts across UI renames.
+const wchar_t* Sections[]={L"Relative",L"Standings",L"Fuel Calculator",L"Pitlimiter",L"Weather",L"Track Map",L"Side Warning",L"Radar",L"Traffic",L"Adjustments",L"Stream Cover",L"Lap Times",L"Driving Indicators"};
+// The Side by Side's place is its left bar's, at the screen's left edge; the right bar mirrors it.
+constexpr POINT DefaultPositions[]={{40,120},{480,120},{40,470},{40,720},{40,820},{960,120},{8,380},{860,560},{840,420},{840,240},{480,240},{1300,420},{876,850}};
 // Refresh rates an overlay can choose, and each overlay's default; telemetry is read at least as often as the fastest.
 constexpr int OverlayRates[]={1,2,5,10,15,20};
-constexpr int DefaultRates[]={10,1,1,10,1,20,20,20,10,20,5,2};
+constexpr int DefaultRates[]={10,1,1,10,1,20,20,20,10,20,5,2,20};
+static_assert(std::size(Titles)==OverlayCount && std::size(Sections)==OverlayCount && std::size(DefaultPositions)==OverlayCount && std::size(DefaultRates)==OverlayCount);
 // Relative and Standings columns. The values are stored in ColumnOrder.
 enum Column {
     PositionColumn, NumberColumn, DriverColumn, GapColumn, IntervalColumn, BestColumn, LastColumn,
@@ -171,7 +174,11 @@ const std::vector<int> FuelOrder{TankModule,FiguresModule,LeaderDistanceModule,O
 const std::vector<int> WeatherOrder{ConditionModule,RainModule,TemperatureModule,TemperatureHistoryModule,WindModule,DetailsModule,UsageModule};
 const wchar_t* WetnessNames[]={L"—",L"Dry",L"Mostly Dry",L"Very Lightly Wet",L"Lightly Wet",L"Moderately Wet",L"Very Wet",L"Extremely Wet"};
 // lastShows: where it showed before it was switched off, a bit each for the screen (1) and OBS (2).
-struct Placement { int x=40,y=120,scale=100,opacity=90,rate=10,lastShows=1; bool enabled=true, growLeft=false, growUp=false, rounded=false, spout=false, backgroundOnly=false, spoutPremultiplied=true; };
+struct Placement {
+    int x=40,y=120,scale=100,opacity=90,rate=10,lastShows=1;
+    bool enabled=true, growLeft=false, growUp=false, rounded=false, spout=false, backgroundOnly=false, spoutPremultiplied=true;
+    int font=-1; // Follow the global overlay font unless this instance has its own.
+};
 // Layouts: complete sets of overlays, each with its places and settings, and when it becomes active.
 // Layout 1 keeps the plain section names, so settings from before layouts are its own.
 enum LayoutCondition { AlwaysCondition, InCarCondition, OutOfCarCondition, GarageCondition, ConditionCount };
@@ -214,7 +221,7 @@ struct TableSettings {
     bool showPosition=true, showNumber=true, showGap=true, showDriver=true, showStatus=true, columnHeaders=false, classColors=true, brandLogo=true, brandName=true;
     bool gapSigns=false; // + / - before gaps (and intervals in the Standings); off by default: the row order already tells.
     int nameFormat=0;
-    bool teamStatus=false; // The status badge after the team name instead of the driver's, while the Team column shows.
+    bool teamStatus=false; // Independent of the driver's badge.
     int gapDecimals=1; // Gaps, and in the Standings intervals: per layout, so a qualifying layout can show thousandths.
     bool best=false, last=false; // Off in the Relative, on in the Standings unless switched off.
     int rows=7; bool hidePit=false, lapColors=true, classPositions=true; // Relative.
@@ -261,12 +268,34 @@ constexpr int RadarWidth=180, RadarHeight=260;
 // faster classes only unless fasterOnly is off; transparent unless background.
 struct TrafficSettings { int gap=3, cars=1; bool fasterOnly=true, background=false; };
 constexpr int TrafficWidth=260, TrafficRow=38;
+enum SpinSensitivity { SpinLow, SpinNormal, SpinHigh, SpinCustom };
+constexpr int SpinPresets[]={10,NormalSpinPct,3};
+struct IndicatorSettings {
+    bool abs=true, slip=true, always=false, vertical=false, background=false;
+    int inactive=15, holdMs=150, absColor=0, slipColor=1;
+    int sensitivity=SpinNormal, customSpin=NormalSpinPct;
+    int SpinThreshold() const { return sensitivity==SpinCustom?customSpin:SpinPresets[sensitivity]; }
+    bool Both() const { return abs && slip; }
+};
+constexpr struct { const wchar_t* name; COLORREF ink; } IndicatorColors[]={
+    {L"Amber",RGB(255,176,35)}, {L"Cyan",RGB(53,211,255)}, {L"Red",RGB(255,91,85)},
+    {L"Green",RGB(80,230,141)}, {L"Yellow",RGB(255,229,76)}, {L"White",RGB(246,249,255)}
+};
+constexpr int LampWidth=76, LampHeight=38, LampGap=5;
 // The Lap Times: how many of your last laps it lists, and what it shows besides each lap's time. sectors: none,
 // their times, their gaps, or both; reference: what laps and sectors are compared with (LapReference).
-struct LapTimesSettings { int laps=10; bool gap=true, stint=true, best=true; int sectors=0, reference=ReferenceOwnBest; };
+struct LapTimesSettings {
+    int laps=10; bool gap=true, stint=true, best=true; int sectors=0, reference=ReferenceOwnBest;
+    bool showReference=true, columnHeaders=false;
+};
 enum LapSectorShow { SectorsOff, SectorTimes, SectorGaps, SectorTimesAndGaps };
 constexpr int LapTimesRow=26, LapTimesTallRow=40, LapTimesSummary=48, LapTimesWidth=250, LapTimesNarrow=180, LapSectorWidth=66;
 int LapRowHeight(const LapTimesSettings& l) { return l.sectors==SectorTimesAndGaps?LapTimesTallRow:LapTimesRow; }
+int LapHeadingHeight(const LapTimesSettings& l) { return l.columnHeaders?23:0; }
+bool HasLapGaps(const LapTimesSettings& l) { return l.gap || l.sectors==SectorGaps || l.sectors==SectorTimesAndGaps; }
+constexpr const wchar_t* LapReferenceTitles[]={L"vs. Personal best",L"vs. Class best",L"vs. iRacing best",
+    L"vs. iRacing optimal",L"vs. Session best",L"vs. Session optimal",L"vs. Last lap"};
+static_assert(std::size(LapReferenceTitles)==ReferenceCount);
 constexpr const wchar_t* LapReferenceNames[]={L"Your best lap",L"Class best",L"iRacing best lap",L"iRacing optimal lap",
     L"iRacing session best",L"iRacing session optimal",L"iRacing last lap"};
 static_assert(std::size(LapReferenceNames)==ReferenceCount);
@@ -336,20 +365,24 @@ struct Overlay {
     RadarTracker radarTracker; std::vector<RadarCar> radarCars; ULONGLONG radarNear=0;
     std::array<double,MaxCars> radarAcross{}; std::array<bool,MaxCars> radarPresent{}; ULONGLONG radarGlided=0; unsigned radarResets=0;
     std::vector<CarBehind> trafficCars; ULONGLONG trafficNear=0;
+    IndicatorSettings indicators;
+    std::array<int,2> paintedLevels{};
     bool setupChanges=true; // Pit Assist: in the pit lane, list in-car adjustments that differ from the setup.
     bool pitStrip=true;     // Pit Assist: the pit lane with your car, your box, where to brake and where the limiter can go off.
     bool pitSeconds=false;  // Pit Assist: count down to the brake points, box and exit in seconds instead of metres.
-    bool sideCar=true;      // Side Warning: where the car beside you is along your car, as a block on the bar.
-    int sideApart=100;      // Side Warning: how far apart the bars' outer edges are, in % of the monitor's width, centred on it.
-    // Side Warning: the right bar, mirrored across the monitor's centre. It shows the right half of the buffer,
+    bool sideCar=true;      // Side by Side: where the car beside you is along your car, as a block on the bar.
+    bool legacySideSender=false;
+    int sideApart=100;      // Side by Side: how far apart the bars' outer edges are, in % of the monitor's width, centred on it.
+    // Side by Side: the right bar, mirrored across the monitor's centre. It shows the right half of the buffer,
     // which holds both bars side by side.
     HWND mirror=nullptr;
-    // Side Warning: a bar is being dragged, the left one or the mirror; then the monitor under the mouse holds them.
+    // Side by Side: a bar is being dragged, the left one or the mirror; then the monitor under the mouse holds them.
     bool dragging=false, mirrorDragging=false;
     HDC dc=nullptr; HBITMAP bitmap=nullptr; HGDIOBJ original=nullptr, originalFont=nullptr;
     HWND frame=nullptr; int frameState=-1; RECT frameRect{}; // The ring around it while edited or movable.
-    HWND mirrorFrame=nullptr; int mirrorFrameState=-1; RECT mirrorFrameRect{}; // The Side Warning's right bar's ring.
+    HWND mirrorFrame=nullptr; int mirrorFrameState=-1; RECT mirrorFrameRect{}; // The Side by Side's right bar's ring.
     std::array<HFONT,FontCount> fonts{}; int width=0,height=0,dpi=0;
+    int bufferFont=-1;
     std::vector<DrawCommand> scene;
     ULONGLONG due=0; // Next scheduled refresh, in app.now time.
     long long slot=-1; // While iRacing's frames set the pace: the last frame group this overlay refreshed in.
@@ -414,6 +447,7 @@ struct JoyButton {
 };
 struct App {
     HINSTANCE instance=nullptr; HWND main=nullptr; HBRUSH brush=nullptr;
+    int defaultFont=0;
     RECT windowRect{}; bool windowMaximized=false;
     std::list<Overlay> overlays; // Grouped by kind, in instance order; each stays at its address for its window.
     // layout is the configuration being edited; every matching layout runs independently.
@@ -423,7 +457,7 @@ struct App {
     bool layoutsLive=false;
     std::vector<int> openLayoutGroups;
     Frame frame; Session session; TelemetryPump pump; FuelCalculator fuel;
-    EventRecorder events; PitHistory pitHistory; TopSpeeds topSpeeds; LapTimes lapTimes; ClassBests classBests; PitLimiterVisibility pitVisibility; SetupDials setupDials;
+    EventRecorder events; PitHistory pitHistory; TopSpeeds topSpeeds; LapTimes lapTimes; PitLimiterVisibility pitVisibility; SetupDials setupDials;
     std::wstring refuelText; ULONGLONG refuelSetAt=0; // The refuel shortcut's last result, shown for a moment.
     // The adjustment being made, and each dial's lowest and highest value seen in this car (CarPath), kept for its
     // next session: the Adjustments' steps.
@@ -457,7 +491,7 @@ struct App {
     PitLaneLoss pitLane; RefuelRate refuel; PitLaneEnds pitEnds; BrakingRate braking;
     // Whether Pit Assist shows, and where its strip starts while it does, so it stays put on the way in.
     bool pitVisible=false; double pitStripLeft=std::numeric_limits<double>::quiet_NaN();
-    SideTraffic side; std::array<ULONGLONG,2> sideSeen{}; // The Side Warning's cars beside you, and when each side last had one.
+    SideTraffic side; std::array<ULONGLONG,2> sideSeen{}; // The Side by Side's cars beside you, and when each side last had one.
     // The Radar's cars and their lanes, and when a car was last in its range.
     RadarTracker radar; std::vector<RadarCar> radarCars; ULONGLONG radarNear=0;
     // Where each car is drawn across, in lanes, as it glides to its lane; whether it was on the radar, and when.
@@ -538,6 +572,7 @@ std::wstring Wide(const std::string& s) {
     if(!n) { cp=CP_ACP; flags=0; n=MultiByteToWideChar(cp,flags,s.data(),static_cast<int>(s.size()),nullptr,0); }
     std::wstring w(n,0); MultiByteToWideChar(cp,flags,s.data(),static_cast<int>(s.size()),w.data(),n); return w;
 }
+#include "OverlayFonts.inc"
 double ReadNumber(const wchar_t* section,const std::wstring& key) {
     wchar_t text[32]{}; GetPrivateProfileStringW(section,key.c_str(),L"",text,32,app.config.c_str());
     wchar_t* end=nullptr; const double value=wcstod(text,&end);
@@ -586,9 +621,16 @@ int ColumnWidth(const Overlay& o,int id) {
     if(compact && id==DriverColumn && t.nameFormat!=0) return 150;
     if(compact && (id==LicenseColumn || id==IRatingColumn) && t.driverShortView[id-LicenseColumn]) return 50;
     if(compact && id==CombinedRatingColumn && t.driverShortView[2]) return 50;
-    return compact?Columns[id].compactWidth:Columns[id].width;
+    const int width=compact?Columns[id].compactWidth:Columns[id].width;
+    if(o.place.font>0 || (o.place.font<0 && app.defaultFont>0)) {
+        const auto& minimum=overlayFonts->faces[OverlayFont(o)].widths;
+        if(id==BestColumn || id==LastColumn || id==PitTimeColumn) return std::max(width,minimum.time);
+        if(id==NumberColumn) return std::max(width,minimum.number);
+        if(id==GapColumn && o.kind==StandingsKind) return std::max(width,minimum.leader);
+    }
+    return width;
 }
-// Badges follow the team name when it asks for them and shows; then the driver's name carries none, so none shows twice.
+// Both names can carry a badge. A disabled column never takes the other one's badge.
 bool TeamBadge(const Overlay& o) { return o.table.teamStatus && ColumnVisible(o,TeamColumn); }
 std::vector<int> VisibleColumns(const Overlay& o) { std::vector<int> result; for(int id:o.table.columnOrder) if(ColumnVisible(o,id)) result.push_back(id); return result; }
 int FuelFinishLap() {
@@ -646,7 +688,7 @@ int FuelHeight(const Overlay& o) {
     }
     return std::max(h,40);
 }
-// One Side Warning bar; the buffer holds two.
+// One Side by Side bar; the buffer holds two.
 constexpr int SideBarWidth=14, SideBarHeight=320;
 // The bars' distance apart: 100 % at the monitor's edges, down to 20 % in steps of 10.
 int SideApart(int percent) { return ((std::clamp(percent,20,100)+5)/10)*10; }
@@ -660,6 +702,7 @@ int OverlayWidth(const Overlay& o) {
     if(o.kind==SideWarningKind) return SideBarWidth;
     if(o.kind==RadarKind) return RadarWidth;
     if(o.kind==TrafficKind) return TrafficWidth;
+    if(o.kind==IndicatorsKind) return LampGap+(LampWidth+LampGap)*(o.indicators.Both() && !o.indicators.vertical?2:1);
     if(o.kind==AdjustmentsKind) return AdjustmentsWidth;
     if(o.kind==StreamCoverKind) return o.cover.width;
     if(o.kind==LapTimesKind) {
@@ -687,11 +730,11 @@ std::wstring CompletedLaps(const Row& row) {
 // All overlay kinds draw the same configurable metric bands.
 bool MapOnly(const Overlay& o) { return o.kind==TrackMapKind && !o.map.background; }
 // Per-pixel alpha over the game: a map, radar or traffic without background.
-bool TransparentContent(const Overlay& o) { return MapOnly(o) || (o.kind==RadarKind && !o.radar.background) || (o.kind==TrafficKind && !o.traffic.background); }
+bool TransparentContent(const Overlay& o) { return MapOnly(o) || (o.kind==RadarKind && !o.radar.background) || (o.kind==TrafficKind && !o.traffic.background) || o.kind==IndicatorsKind; }
 bool PerPixel(const Overlay& o) { return o.place.backgroundOnly || TransparentContent(o); }
 int EffectiveOpacity(const Overlay& o) { return o.place.backgroundOnly && o.backgroundComposed?100:o.place.opacity; }
-// The Side Warning's bars, the Radar, Traffic and Adjustments are instruments to glance at, without header or footer.
-bool NoBands(const Overlay& o) { return MapOnly(o) || o.kind==SideWarningKind || o.kind==RadarKind || o.kind==TrafficKind || o.kind==AdjustmentsKind || o.kind==StreamCoverKind; }
+// The Side by Side's bars, the Radar, Traffic and Adjustments are instruments to glance at, without header or footer.
+bool NoBands(const Overlay& o) { return MapOnly(o) || o.kind==SideWarningKind || o.kind==RadarKind || o.kind==TrafficKind || o.kind==AdjustmentsKind || o.kind==StreamCoverKind || o.kind==IndicatorsKind; }
 bool ShowOverlayHeader(const Overlay& o) { return o.bands.header && !NoBands(o); }
 int FooterHeight(const Overlay& o) { return o.bands.footer.enabled && !NoBands(o)?28:0; }
 double SessionProgress();
@@ -789,8 +832,10 @@ void ReadTable(const wchar_t* section,int kind,TableSettings& t) {
     t.showPosition=ReadBool(section,L"ShowPosition",true); t.showNumber=ReadBool(section,L"ShowNumber",true); t.showGap=ReadBool(section,L"ShowGap",true);
     t.best=ReadBool(section,L"ShowBestLap",kind==StandingsKind); t.last=ReadBool(section,L"ShowLastLap",kind==StandingsKind);
     t.showDriver=ReadBool(section,L"ShowDriver",true);
-    t.showStatus=ReadBool(section,L"ShowStatus",true);
     t.teamStatus=ReadBool(section,L"ShowTeamStatus",false);
+    // Older layouts gave the visible Team column priority, even with both switches on.
+    const bool legacyDriver=ReadBool(section,L"ShowStatus",true) && !(t.teamStatus && t.extraColumns[TeamColumn-BrandColumn]);
+    t.showStatus=ReadBool(section,L"ShowDriverStatus",legacyDriver);
     t.nameFormat=std::clamp(ReadInt(section,L"DriverNameFormat",0),0,2);
     t.columnHeaders=ReadBool(section,L"ShowColumnHeaders",false);
     t.interval=ReadBool(section,L"ShowInterval",false);
@@ -842,11 +887,12 @@ void ReadInstance(Overlay& o) {
     const auto section=Section(o); const int kind=o.kind;
     wchar_t displayName[128]{}; GetPrivateProfileStringW(section.c_str(),L"DisplayName",L"",displayName,128,app.config.c_str()); o.customName=CustomName(o,displayName);
     auto& p=o.place; const int offset=(o.number-1)*30; // Later instances start a little below and to the right.
+    p.font=ReadFont(section.c_str(),L"Font",-1);
     p.x=ReadInt(section.c_str(),L"X",DefaultPositions[kind].x+offset); p.y=ReadInt(section.c_str(),L"Y",DefaultPositions[kind].y+offset);
-    p.scale=NormalizeScale(ReadInt(section.c_str(),L"Scale",100)); p.opacity=std::clamp(ReadInt(section.c_str(),L"Opacity",kind==StreamCoverKind?100:90),40,100); // The cover hides what is behind it.
+    p.scale=NormalizeScale(ReadInt(section.c_str(),L"Scale",100)); p.opacity=std::clamp(ReadInt(section.c_str(),L"Opacity",kind==StreamCoverKind || kind==IndicatorsKind?100:90),40,100);
     const int rate=ReadInt(section.c_str(),L"RefreshHz",DefaultRates[kind]);
     p.rate=*std::find_if(std::begin(OverlayRates),std::end(OverlayRates)-1,[&](int choice){return choice>=rate;});
-    p.enabled=ReadBool(section.c_str(),L"Enabled",kind!=TrackMapKind && kind!=SideWarningKind && kind!=RadarKind && kind!=TrafficKind && kind!=AdjustmentsKind && kind!=StreamCoverKind && kind!=LapTimesKind); p.growLeft=ReadBool(section.c_str(),L"GrowLeft",false); p.growUp=ReadBool(section.c_str(),L"GrowUp",false);
+    p.enabled=ReadBool(section.c_str(),L"Enabled",kind!=TrackMapKind && kind!=SideWarningKind && kind!=RadarKind && kind!=TrafficKind && kind!=AdjustmentsKind && kind!=StreamCoverKind && kind!=LapTimesKind && kind!=IndicatorsKind); p.growLeft=ReadBool(section.c_str(),L"GrowLeft",false); p.growUp=ReadBool(section.c_str(),L"GrowUp",false);
     p.lastShows=std::clamp(ReadInt(section.c_str(),L"LastShows",kind==StreamCoverKind?2:1),1,3); // The cover is for OBS.
     p.rounded=ReadBool(section.c_str(),L"RoundedCorners",false);
     p.spout=ReadBool(section.c_str(),L"SpoutOutput",false);
@@ -854,7 +900,7 @@ void ReadInstance(Overlay& o) {
     GetPrivateProfileStringW(section.c_str(),L"SpoutAlphaMode",L"premultiplied",mode,32,app.config.c_str());
     if(GetEnvironmentVariableW(L"RACEMATE_SPOUT_ALPHA",overrideMode,32)) wcscpy_s(mode,overrideMode);
     p.spoutPremultiplied=_wcsicmp(mode,L"straight")!=0;
-    p.backgroundOnly=ReadBool(section.c_str(),L"BackgroundOpacityOnly",false);
+    p.backgroundOnly=kind!=IndicatorsKind && ReadBool(section.c_str(),L"BackgroundOpacityOnly",false);
     const Bands defaults=DefaultBands(kind); auto& b=o.bands;
     b.header=ReadBool(section.c_str(),L"ShowHeader",kind==PitLimiterKind?ReadBool(L"General",L"ShowTitleBar",false):defaults.header); b.headerMetrics=ReadSlots(section.c_str(),HeaderKeys,defaults.headerMetrics);
     b.footer.enabled=ReadBool(section.c_str(),L"ShowFooter",defaults.footer.enabled); b.footer.metrics=ReadSlots(section.c_str(),FooterKeys,defaults.footer.metrics);
@@ -870,6 +916,20 @@ void ReadInstance(Overlay& o) {
         auto& t=o.traffic; t.gap=TrafficGap(ReadInt(section.c_str(),L"GapSeconds",3)); t.cars=std::clamp(ReadInt(section.c_str(),L"Cars",1),1,3);
         t.fasterOnly=ReadBool(section.c_str(),L"FasterClassesOnly",true); t.background=ReadBool(section.c_str(),L"ShowBackground",false);
     }
+    if(kind==IndicatorsKind) {
+        auto& i=o.indicators;
+        i.abs=ReadBool(section.c_str(),L"ShowABS",true); i.slip=ReadBool(section.c_str(),L"ShowSlip",true);
+        i.always=ReadBool(section.c_str(),L"AlwaysVisible",false); i.vertical=ReadBool(section.c_str(),L"Vertical",false);
+        i.background=ReadBool(section.c_str(),L"ShowBackground",false);
+        i.inactive=std::clamp(ReadInt(section.c_str(),L"InactiveOpacity",15),0,100);
+        i.holdMs=std::clamp(ReadInt(section.c_str(),L"HoldMs",150),0,500);
+        const int sensitivity=ReadInt(section.c_str(),L"WheelspinSensitivity",SpinNormal);
+        i.sensitivity=sensitivity>=SpinLow && sensitivity<=SpinCustom?sensitivity:SpinNormal;
+        i.customSpin=std::clamp(ReadInt(section.c_str(),L"CustomWheelspinPct",NormalSpinPct),MinSpinPct,MaxSpinPct);
+        constexpr int last=static_cast<int>(std::size(IndicatorColors))-1;
+        i.absColor=std::clamp(ReadInt(section.c_str(),L"ABSColor",0),0,last);
+        i.slipColor=std::clamp(ReadInt(section.c_str(),L"SlipColor",1),0,last);
+    }
     if(kind==AdjustmentsKind) {
         auto& a=o.adjust; a.tenths=std::clamp(ReadInt(section.c_str(),L"ShowTenths",30),10,100);
         const int replace=ReadInt(section.c_str(),L"InPlaceOf",-1);
@@ -880,6 +940,8 @@ void ReadInstance(Overlay& o) {
     if(kind==LapTimesKind) {
         auto& l=o.lapTimes; l.laps=std::clamp(ReadInt(section.c_str(),L"Laps",10),3,LapTimes::Size);
         l.gap=ReadBool(section.c_str(),L"ShowGap",true); l.stint=ReadBool(section.c_str(),L"ShowStintAverage",true); l.best=ReadBool(section.c_str(),L"ShowBest",true);
+        l.showReference=ReadBool(section.c_str(),L"ShowReference",true);
+        l.columnHeaders=ReadBool(section.c_str(),L"ShowColumnHeaders",false);
         l.sectors=std::clamp(ReadInt(section.c_str(),L"Sectors",SectorsOff),0,static_cast<int>(SectorTimesAndGaps)); l.reference=std::clamp(ReadInt(section.c_str(),L"Reference",ReferenceOwnBest),0,ReferenceCount-1);
     }
     if(kind==StreamCoverKind) {
@@ -892,7 +954,13 @@ void ReadInstance(Overlay& o) {
         auto& r=o.radar; r.background=ReadBool(section.c_str(),L"ShowBackground",true); r.always=ReadBool(section.c_str(),L"AlwaysWhileDriving",false);
         r.distances=ReadBool(section.c_str(),L"ShowDistances",true); r.range=RadarRange(ReadInt(section.c_str(),L"Range",20));
     }
-    if(kind==SideWarningKind) { o.sideCar=ReadBool(section.c_str(),L"ShowCarPosition",true); o.sideApart=SideApart(ReadInt(section.c_str(),L"BarsApart",100)); }
+    if(kind==SideWarningKind) {
+        o.sideCar=ReadBool(section.c_str(),L"ShowCarPosition",true);
+        o.sideApart=SideApart(ReadInt(section.c_str(),L"BarsApart",100));
+        // Old OBS scenes reference the original default name, even if output is temporarily off.
+        const bool usedDefaultSender=!displayName[0] && (p.spout || (p.lastShows&2));
+        o.legacySideSender=ReadBool(section.c_str(),L"LegacySpoutName",usedDefaultSender);
+    }
     if(kind==PitLimiterKind) { o.setupChanges=ReadBool(section.c_str(),L"ShowSetupChanges",true); o.pitStrip=ReadBool(section.c_str(),L"ShowPitLaneProgress",true); o.pitSeconds=ReadBool(section.c_str(),L"CountdownInSeconds",false); }
     if(kind==TrackMapKind) {
         o.map.numbers=ReadBool(section.c_str(),L"ShowCarNumbers",true); o.map.ownClass=ReadBool(section.c_str(),L"OwnClass",false);
@@ -988,6 +1056,7 @@ void Load() {
     GetEnvironmentVariableW(L"RACEMATE_SPOUT_ALPHA",alphaOverride,32);
     spoutPremultiplied=_wcsicmp(alphaOverride,L"straight")!=0;
     RememberSavedSettings();
+    app.defaultFont=ReadFont(L"General",L"DefaultOverlayFont",0);
     LoadLayouts(); LoadOverlays();
     app.showTitleBar=ReadBool(L"General",L"ShowTitleBar",false);
     app.checkUpdates=ReadBool(L"General",L"CheckForUpdates",true);
@@ -1035,6 +1104,7 @@ void Save() {
     for(const auto& o:app.overlays) {
         const auto name=Section(o); const auto* section=name.c_str(); const auto& p=o.place;
         write(section,L"DisplayName",o.customName);
+        write(section,L"Font",p.font<0?L"Default":overlayFonts->faces[p.font].name);
         number(section,L"BackgroundOpacityOnly",p.backgroundOnly);
         write(section,L"SpoutAlphaMode",p.spoutPremultiplied?L"premultiplied":L"straight");
         number(section,L"X",p.x); number(section,L"Y",p.y); number(section,L"Scale",p.scale); number(section,L"Opacity",p.opacity);
@@ -1053,7 +1123,7 @@ void Save() {
             number(section,L"ShowBlackFlag",t.driverFlags[0]); number(section,L"ShowSlowdown",t.driverFlags[1]); number(section,L"ShowRequiredRepairs",t.driverFlags[2]);
             number(section,L"ShowPosition",t.showPosition); number(section,L"ShowNumber",t.showNumber); number(section,L"ShowGap",t.showGap);
             number(section,L"ShowBestLap",t.best); number(section,L"ShowLastLap",t.last);
-            number(section,L"ShowDriver",t.showDriver); number(section,L"ShowStatus",t.showStatus); number(section,L"ShowTeamStatus",t.teamStatus); number(section,L"DriverNameFormat",t.nameFormat);
+            number(section,L"ShowDriver",t.showDriver); number(section,L"ShowDriverStatus",t.showStatus); number(section,L"ShowTeamStatus",t.teamStatus); number(section,L"DriverNameFormat",t.nameFormat);
             number(section,L"ShowColumnHeaders",t.columnHeaders); number(section,L"ShowGapSigns",t.gapSigns); number(section,L"SectorParts",t.sectorParts); number(section,L"SectorGap",t.sectorGap); number(section,L"TopSpeedSession",t.topSpeedSession);
             number(section,L"ShowInterval",t.interval); number(section,L"GapDecimals",t.gapDecimals);
             if(o.kind==RelativeKind) {
@@ -1082,14 +1152,30 @@ void Save() {
             number(section,L"Layout",o.weather.strip); order(section,L"ModuleOrder",o.weather.order);
         }
         if(o.kind==TrafficKind) { const auto& t=o.traffic; number(section,L"GapSeconds",t.gap); number(section,L"Cars",t.cars); number(section,L"FasterClassesOnly",t.fasterOnly); number(section,L"ShowBackground",t.background); }
+        if(o.kind==IndicatorsKind) {
+            const auto& i=o.indicators;
+            number(section,L"ShowABS",i.abs); number(section,L"ShowSlip",i.slip); number(section,L"AlwaysVisible",i.always);
+            number(section,L"Vertical",i.vertical); number(section,L"ShowBackground",i.background);
+            number(section,L"InactiveOpacity",i.inactive); number(section,L"HoldMs",i.holdMs);
+            number(section,L"WheelspinSensitivity",i.sensitivity); number(section,L"CustomWheelspinPct",i.customSpin);
+            number(section,L"ABSColor",i.absColor); number(section,L"SlipColor",i.slipColor);
+        }
         if(o.kind==AdjustmentsKind) {
             const auto& a=o.adjust; number(section,L"ShowTenths",a.tenths); number(section,L"InPlaceOf",a.replace); number(section,L"ShowPrevious",a.was); number(section,L"ShowTimer",a.timer);
             for(int g=0;g<static_cast<int>(a.groups.size());++g) number(section,(L"Group"+std::to_wstring(g)).c_str(),a.groups[g]);
         }
-        if(o.kind==LapTimesKind) { const auto& l=o.lapTimes; number(section,L"Laps",l.laps); number(section,L"ShowGap",l.gap); number(section,L"ShowStintAverage",l.stint); number(section,L"ShowBest",l.best); number(section,L"Sectors",l.sectors); number(section,L"Reference",l.reference); }
+        if(o.kind==LapTimesKind) {
+            const auto& l=o.lapTimes; number(section,L"Laps",l.laps); number(section,L"ShowGap",l.gap);
+            number(section,L"ShowStintAverage",l.stint); number(section,L"ShowBest",l.best);
+            number(section,L"Sectors",l.sectors); number(section,L"Reference",l.reference);
+            number(section,L"ShowReference",l.showReference); number(section,L"ShowColumnHeaders",l.columnHeaders);
+        }
         if(o.kind==StreamCoverKind) { const auto& c=o.cover; write(section,L"Picture",c.image); number(section,L"Width",c.width); number(section,L"Height",c.height); number(section,L"FitPicture",c.fit); }
         if(o.kind==RadarKind) { const auto& r=o.radar; number(section,L"ShowBackground",r.background); number(section,L"AlwaysWhileDriving",r.always); number(section,L"ShowDistances",r.distances); number(section,L"Range",r.range); }
-        if(o.kind==SideWarningKind) { number(section,L"ShowCarPosition",o.sideCar); number(section,L"BarsApart",o.sideApart); }
+        if(o.kind==SideWarningKind) {
+            number(section,L"ShowCarPosition",o.sideCar); number(section,L"BarsApart",o.sideApart);
+            number(section,L"LegacySpoutName",o.legacySideSender);
+        }
         if(o.kind==PitLimiterKind) { number(section,L"ShowSetupChanges",o.setupChanges); number(section,L"ShowPitLaneProgress",o.pitStrip); number(section,L"CountdownInSeconds",o.pitSeconds); }
         if(o.kind==TrackMapKind) {
             number(section,L"ShowCarNumbers",o.map.numbers); number(section,L"OwnClass",o.map.ownClass); number(section,L"MarkerText",o.map.markerText); number(section,L"WhiteTrack",o.map.whiteTrack);
@@ -1103,6 +1189,7 @@ void Save() {
         }
     }
     number(L"General",L"ShowTitleBar",app.showTitleBar);
+    write(L"General",L"DefaultOverlayFont",overlayFonts->faces[app.defaultFont].name);
     number(L"General",L"OpponentFuelExtraLaps",app.opponentFuelExtraLaps);
     number(L"General",L"FuelReserveTenths",app.reserveTenths); number(L"General",L"FuelReserveInLaps",app.reserveInLaps);
     number(L"General",L"FuelBasis",app.fuelBasis); number(L"General",L"ManualConsumption",app.manualBurnHundredths);
@@ -1286,7 +1373,7 @@ constexpr COLORREF LapsAhead=RGB(255,138,125), LapsBehind=RGB(127,191,255);
 constexpr COLORREF AirLine=RGB(255,176,103), HumidityLine=RGB(118,214,186); // Temperature history beside the track's Wet blue.
 constexpr COLORREF Value=RGB(195,204,213), Frame=RGB(46,49,53), IconBack=RGB(36,38,42), NeutralBadge=RGB(37,40,44), Brand=RGB(170,181,192);
 constexpr COLORREF BarBack=RGB(29,31,35), HatchFore=RGB(131,96,66), HatchBack=RGB(52,45,42), HatchGrey=RGB(78,82,88), Missing=RGB(158,111,69);
-constexpr COLORREF SideRed=RGB(255,90,82); // The Side Warning: brighter than Red, seen from the corner of the eye.
+constexpr COLORREF SideRed=RGB(255,90,82); // The Side by Side: brighter than Red, seen from the corner of the eye.
 constexpr COLORREF ChartBar=RGB(80,82,85), CautionBar=RGB(122,99,38), PitBar=RGB(40,43,47), WindowOpen=RGB(46,160,92), LapAhead=RGB(34,37,40), LapDone=RGB(52,55,60);
 }
 bool SurfaceInk(COLORREF color) {
@@ -1486,9 +1573,10 @@ int HeightWithTitle(const Overlay& o) {
     if(o.kind==SideWarningKind) return 32+SideBarHeight;
     if(o.kind==RadarKind) return 32+RadarHeight;
     if(o.kind==TrafficKind) return 32+6+o.traffic.cars*TrafficRow;
+    if(o.kind==IndicatorsKind) return 32+LampGap+(LampHeight+LampGap)*(o.indicators.Both() && o.indicators.vertical?2:1);
     if(o.kind==AdjustmentsKind) return 32+AdjustmentsHeight;
     if(o.kind==StreamCoverKind) return 32+o.cover.height;
-    if(o.kind==LapTimesKind) return 32+o.lapTimes.laps*LapRowHeight(o.lapTimes)+(o.lapTimes.stint || o.lapTimes.best?LapTimesSummary:0)+FooterHeight(o);
+    if(o.kind==LapTimesKind) return 32+LapHeadingHeight(o.lapTimes)+o.lapTimes.laps*LapRowHeight(o.lapTimes)+(o.lapTimes.stint || o.lapTimes.best?LapTimesSummary:0)+FooterHeight(o);
     const auto& t=o.table;
     if(o.kind==RelativeKind) return TableRowsTop(o)+t.rows*27+FooterHeight(o);
     if(o.kind==StandingsKind) {
@@ -1598,7 +1686,7 @@ const CellRenderer CellRenderers[]={
         c.ink=(299*((col>>16)&255)+587*((col>>8)&255)+114*(col&255)>100000)?Ink::Panel:RGB(255,255,255); },
     +[](const Row& r,const Overlay& o,Cell& c) {
         c.text=DriverName(r,o.table); if(r.player) c.font=Bold;
-        if(o.table.showStatus && !TeamBadge(o)) if(auto status=OverlayStatus(r,o.table); !status.empty()) SetBadge(c,std::move(status)); },
+        if(o.table.showStatus) if(auto status=OverlayStatus(r,o.table); !status.empty()) SetBadge(c,std::move(status)); },
     +[](const Row& r,const Overlay& o,Cell& c) { c.text=Gap(r,o); if(o.kind==RelativeKind) { c.font=Bold; if(r.player) c.ink=Ink::Accent; } },
     +[](const Row& r,const Overlay& o,Cell& c) { c.text=Interval(r,o.table); c.ink=Ink::Muted; },
     +[](const Row& r,const Overlay&,Cell& c) { c.text=Lap(r.car.best); c.ink=r.car.best>0 && r.car.best<=ClassBest(r.driver.classId)+1e-4?Ink::Purple:Ink::Value; },
@@ -1666,7 +1754,7 @@ static_assert(std::size(CellRenderers)==ColumnCount);
 // The pace car's row has its name with a PACE badge and its distance; it has no number, position, rating or laps.
 void RenderCell(int id,const Row& r,const Overlay& o,Cell& c) {
     if(!r.driver.paceCar) { CellRenderers[id](r,o,c); return; }
-    if(id==DriverColumn || (id==TeamColumn && TeamBadge(o))) { c.text=L"Pace Car"; c.ink=Ink::Yellow; if(id==TeamColumn || !TeamBadge(o)) SetBadge(c,L"PACE"); }
+    if(id==DriverColumn || (id==TeamColumn && TeamBadge(o))) { c.text=L"Pace Car"; c.ink=Ink::Yellow; if(id==TeamColumn || o.table.showStatus || !TeamBadge(o)) SetBadge(c,L"PACE"); }
     if(id==GapColumn) CellRenderers[id](r,o,c);
 }
 bool Editing(const Overlay& o); // Its own page is open in the visible main window.
@@ -1738,7 +1826,7 @@ const AdjustmentSettings* AdjustmentInPlaceOf(const Overlay& o) {
     return a && a->adjust.replace==o.kind && CurrentAdjustment(a->adjust).Shown()?&a->adjust:nullptr;
 }
 // The preview's laps: a stint since your stop on lap 4, laps of about 53.7 s, the best on lap 13.
-LapSummary PreviewLaps() {
+LapSummary MakePreviewLaps() {
     LapSummary s; const double times[]={53.902,53.611,54.884,53.725,53.412,53.688,53.804,53.590,53.951,53.677};
     const double splits[]={.34,.37,.29};
     for(int i=0;i<10;++i) {
@@ -1754,6 +1842,23 @@ LapSummary PreviewLaps() {
     for(const auto& lap:s.laps) for(int k=0;k<3;++k) if(lap.counted && (s.bestSectors[k]<0 || lap.sectors[k]<s.bestSectors[k])) s.bestSectors[k]=lap.sectors[k];
     s.stintLaps=13; s.stintAverage=53.734; s.best=53.412;
     return s;
+}
+const LapSummary& PreviewLaps() {
+    static const LapSummary sample=MakePreviewLaps();
+    return sample;
+}
+std::array<int,2> LampLevels(const Overlay& o) {
+    const auto& i=o.indicators;
+    const auto& signals=app.frame.indicators;
+    const int dim=i.always?i.inactive:0;
+    auto level=[&](bool enabled,const IndicatorLamp& lamp,bool sample) {
+        if(!enabled) return 0;
+        if(app.edit) return 100;
+        if(app.preview) return sample?100:dim;
+        if(!lamp.available) return 0;
+        return lamp.Lit(app.now,i.holdMs)?100:dim;
+    };
+    return {level(i.abs,signals.abs,true),level(i.slip,signals.Slip(i.SpinThreshold()),!i.always || !i.abs)};
 }
 void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCommand>& out) {
     out.clear();
@@ -1774,6 +1879,24 @@ void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCo
     const COLORREF white=Ink::White, muted=Ink::Muted;
     out.push_back({DrawCommand::Fill,Regular,0,{0,0,width,height},TransparentContent(o)?(app.edit?TrackMapMoveKey:TrackMapTransparentKey):Ink::Panel});
     out.back().background=true;
+    if(o.kind==IndicatorsKind) {
+        const auto& i=o.indicators;
+        const auto levels=LampLevels(o);
+        if(!levels[0] && !levels[1]) return;
+        if(i.background) out.front().color=Ink::Panel;
+        for(int lamp=0;lamp<2;++lamp) {
+            if(!levels[lamp]) continue;
+            // Reserve each enabled lamp's position even when the other is dark.
+            const int slot=lamp && i.abs?1:0;
+            const RECT area=rect(LampGap+(i.vertical?0:slot*(LampWidth+LampGap)),
+                32+LampGap+(i.vertical?slot*(LampHeight+LampGap):0),LampWidth,LampHeight);
+            const COLORREF color=IndicatorColors[lamp?i.slipColor:i.absColor].ink;
+            auto ink=[&](COLORREF c) { return i.background?Mix(Ink::Panel,c,levels[lamp]/100.):c; };
+            shape(DrawCommand::RoundFill,area,ink(color),6);
+            label(lamp?L"SLIP":L"ABS",area,ink(RGB(12,18,26)),Hero,DT_CENTER);
+        }
+        return;
+    }
     // Width in physical pixels, measured with the overlay's fonts exactly as DrawLabel will.
     // Most metric texts repeat between refreshes, so widths are kept until the fonts change.
     auto measure=[&](const std::wstring& text,FontId font) {
@@ -1786,7 +1909,7 @@ void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCo
         o.widths.push_back({font,text,static_cast<int>(size.cx)}); return static_cast<int>(size.cx);
     };
     // Header and footer metrics: the first on the left, the others right-aligned in order; labels muted, values bright.
-    auto slots=[&](const Slots& metrics,RECT band) {
+    auto slots=[&](const Slots& metrics,RECT band,bool header=false) {
         const int margin=px(14),gap=px(14);
         std::array<MetricText,SlotCount> texts; std::array<std::array<int,4>,SlotCount> parts{}; std::array<int,SlotCount> widths{}; int right=0;
         for(int slot=0;slot<SlotCount;++slot) {
@@ -1811,7 +1934,17 @@ void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCo
             }
         };
         draw(0,margin);
-        int x=std::max(width-margin-right,margin+widths[0]+gap);
+        int end=width-margin;
+        if(header && o.kind==LapTimesKind && o.lapTimes.showReference && HasLapGaps(o.lapTimes)) {
+            const std::wstring reference=LapReferenceTitles[o.lapTimes.reference];
+            const int w=measure(reference,SmallBold);
+            // Keep the user's configured header metrics intact on narrow layouts.
+            if(end-w>=margin+widths[0]+gap+right+(right?gap:0)) {
+                label(reference,{end-w,band.top,end,band.bottom},Ink::Label,SmallBold,DT_RIGHT);
+                end-=w+gap;
+            }
+        }
+        int x=std::max(end-right,margin+widths[0]+gap);
         for(int slot=1;slot<SlotCount;++slot) if(widths[slot]) { draw(slot,x); x+=widths[slot]+gap; }
     };
     // The Adjustments, in their own window or for a moment in place of this overlay, on their group's color: the
@@ -1866,7 +1999,7 @@ void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCo
     if(ShowOverlayHeader(o)) {
         fill({0,0,width,px(32)},Ink::Band);
         fill({0,px(31),width,px(32)},Ink::Line);
-        slots(o.bands.headerMetrics,{0,0,width,px(31)});
+        slots(o.bands.headerMetrics,{0,0,width,px(31)},true);
     }
     // The footer from logical y down to the bottom.
     auto footer=[&](int y) {
@@ -2026,8 +2159,7 @@ void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCo
                         if(value>0 && o.table.sectorGap==1) {
                             // The class's best in purple; everyone else by how far off it.
                             const double best=SectorColumnClassBest(r.driver.index,i,parts);
-                            if(best>0 && value>best+1e-6) { text=SignedSeconds(value-best,2); ink=Ink::Red; }
-                            else if(best>0) ink=RGB(205,100,255); // The class best, in its purple.
+                            ApplyClassGap(value,best,app.preview,text,ink);
                         } else if(value>0 && o.table.sectorGap==2 && r.driver.index!=reference) {
                             // Against yours: green where they were slower, red where faster.
                             const double mine=SectorColumnTime(reference,i,parts);
@@ -2565,23 +2697,38 @@ void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCo
         }
         footer(y);
     } else if(o.kind==LapTimesKind) {
-        // Newest first: the lap, its time and the gap to your best lap; laps that do not count in grey, with why.
+        // Newest first. Keep the reason for an uncounted lap even with the gap column hidden.
         // Under them the average of the stint's counted laps and your best lap of the session.
         const auto& t=o.lapTimes; const int W=OverlayWidth(o); int y=32; const int rowH=LapRowHeight(t);
-        const LapSummary sum=app.preview?PreviewLaps():app.lapTimes.Summary();
+        const auto& sum=app.preview?PreviewLaps():app.lapTimes.Summary();
         const int sectors=t.sectors?(W-(t.gap?LapTimesWidth:LapTimesNarrow))/LapSectorWidth:0, sectorsLeft=(t.gap?LapTimesWidth:LapTimesNarrow)-16;
+        if(t.columnHeaders) {
+            const int h=LapHeadingHeight(t);
+            label(L"LAP",rect(t.gap?16:10,y,40,h),Ink::Label,SmallBold);
+            label(L"TIME",rect(t.gap?64:88,y,76,h),Ink::Label,SmallBold,t.gap?DT_LEFT:DT_RIGHT);
+            if(t.gap) label(L"GAP",rect(sectorsLeft-80,y,80,h),Ink::Label,SmallBold,DT_RIGHT);
+            for(int k=0;k<sectors;++k)
+                label(SectorColumnTitle(k,1),rect(sectorsLeft+k*LapSectorWidth+8,y,LapSectorWidth-8,h),Ink::Label,SmallBold,DT_RIGHT);
+            y+=h; fill(rect(10,y-1,W-20,1),Ink::Line);
+        }
         const int count=std::min(t.laps,static_cast<int>(sum.laps.size()));
         if(!count) label(L"Your laps appear as you complete them",rect(16,y,W-32,LapTimesRow),Ink::Muted,Small);
         for(int i=0;i<count;++i) {
             const auto& l=sum.laps[sum.laps.size()-1-i]; const int top=y+i*rowH;
             if(i) fill(rect(16,top,W-32,1),Ink::Line);
             const bool best=l.counted && sum.best>0 && std::abs(l.time-sum.best)<1e-6;
-            label(L"L"+std::to_wstring(l.lap),rect(16,top,48,rowH),Ink::Label,Small);
-            label(Lap(l.time),rect(64,top,100,rowH),!l.counted?Ink::Muted:(best?Ink::Purple:white),Bold);
+            const auto reason=l.pit?L"PIT":(l.caution?L"CAUTION":(l.interrupted?L"RESET":L""));
+            const auto timeText=Lap(l.time);
+            label(L"L"+std::to_wstring(l.lap),rect(t.gap?16:10,top,t.gap?48:32,rowH),Ink::Label,Small);
+            const bool compact=!t.gap && *reason;
+            if(compact) label(reason,rect(42,top,54,rowH),Ink::Muted,Small,DT_CENTER);
+            const int timeX=t.gap?64:(compact?98:48);
+            label(timeText,rect(timeX,top,164-timeX,rowH),!l.counted?Ink::Muted:(best?Ink::Purple:white),
+                compact && measure(timeText,Bold)>px(164-timeX)?SmallBold:Bold,t.gap?DT_LEFT:DT_RIGHT);
             if(t.gap) {
                 // Against the chosen reference; laps that do not count say why instead.
                 const double gap=l.gap[t.reference];
-                std::wstring text=l.pit?L"PIT":(l.caution?L"CAUTION":(l.interrupted?L"RESET":(std::isfinite(gap)?SignedSeconds(gap,3):L"")));
+                std::wstring text=*reason?reason:(std::isfinite(gap)?SignedSeconds(gap,3):L"");
                 label(std::move(text),rect(sectorsLeft-80,top,80,rowH),!l.counted?Ink::Muted:GapInk(gap),Small,DT_RIGHT);
             }
             for(int k=0;k<sectors;++k) {
@@ -2667,14 +2814,26 @@ void BuildScene(const Overlay& o,int width,int height,int dpi,std::vector<DrawCo
     }
 }
 // DrawTextW costs about three times as much as measuring and ExtTextOutW; it remains only for ellipsis.
-void DrawLabel(HDC dc,const DrawCommand& c) {
+void DrawLabel(HDC dc,const DrawCommand& c,const Overlay& o) {
     if(c.text.empty()) return;
     SetTextColor(dc,c.color);
     const int length=static_cast<int>(c.text.size()); RECT r=c.r; SIZE size{};
     GetTextExtentPoint32W(dc,c.text.c_str(),length,&size);
-    if(size.cx>r.right-r.left) { DrawTextW(dc,c.text.c_str(),length,&r,c.align|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX); return; }
-    const int x=c.align==DT_CENTER?(r.left+r.right-size.cx)/2:(c.align==DT_RIGHT?r.right-size.cx:r.left);
-    ExtTextOutW(dc,x,(r.top+r.bottom-size.cy)/2,ETO_CLIPPED,&r,c.text.c_str(),length,nullptr);
+    // Keep a full timing value in a tight cell when a wider face is selected.
+    // Reuse the smaller fonts already in the buffer, including on the matte pass.
+    HGDIOBJ original=nullptr;
+    if(o.bufferFont>0 && size.cx>r.right-r.left && (c.font==Regular || c.font==Bold) &&
+       c.text.find_first_of(L"0123456789")!=std::wstring::npos &&
+       c.text.find_first_not_of(L"0123456789:.# +-\u2212%") == std::wstring::npos) {
+        original=SelectObject(dc,o.fonts[c.font==Bold?SmallBold:Small]);
+        GetTextExtentPoint32W(dc,c.text.c_str(),length,&size);
+    }
+    if(size.cx>r.right-r.left) DrawTextW(dc,c.text.c_str(),length,&r,c.align|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+    else {
+        const int x=c.align==DT_CENTER?(r.left+r.right-size.cx)/2:(c.align==DT_RIGHT?r.right-size.cx:r.left);
+        ExtTextOutW(dc,x,(r.top+r.bottom-size.cy)/2,ETO_CLIPPED,&r,c.text.c_str(),length,nullptr);
+    }
+    if(original) SelectObject(dc,original);
 }
 // The closed wind ring, antialiased once per size and sub-pixel position: rasterizing it took three quarters of the
 // ring's time, and the bearing changes it on nearly every refresh. Only its few hundred covered pixels are kept,
@@ -2902,7 +3061,7 @@ void PaintScene(Overlay& o,HRGN dirty) {
         case DrawCommand::Text: {
             if(font!=c.font) { SelectObject(dc,o.fonts[c.font]); font=c.font; }
             const COLORREF ink=ForegroundInk(o,c.color);
-            if(ink==c.color) DrawLabel(dc,c); else { DrawCommand lifted=c; lifted.color=ink; DrawLabel(dc,lifted); }
+            if(ink==c.color) DrawLabel(dc,c,o); else { DrawCommand lifted=c; lifted.color=ink; DrawLabel(dc,lifted,o); }
             break;
         }
         case DrawCommand::DottedLine: {
@@ -2993,27 +3152,30 @@ void PaintScene(Overlay& o,HRGN dirty) {
     if(logoAtlas.bitmap) ReleaseLogoAtlas();
 }
 bool EnsureBuffer(Overlay& o,int width,int height,int dpi) {
-    if(o.dc && o.width==width && o.height==height && o.dpi==dpi) return false;
+    const int face=OverlayFont(o);
+    if(o.dc && o.width==width && o.height==height && o.dpi==dpi && o.bufferFont==face) return false;
     ProfileScope creation(true,[&]{ return ProfileName(o,"buffer/fonts create"); });
     o.Free();
     HDC screen=GetDC(o.window);
     o.dc=CreateCompatibleDC(screen);
     // A DIB for every overlay: GDI+ antialiasing on a device bitmap takes about twice as long, GDI text the same.
-    // Only the track map writes its cars straight into the pixels, and it, the radar and traffic their transparent background.
+    // Overlays that compose transparent pixels directly always need a DIB.
+    const bool direct=o.kind==TrackMapKind || o.kind==RadarKind || o.kind==TrafficKind || o.kind==IndicatorsKind;
     bool dib=true;
 #ifdef RACEMATE_DIAGNOSTICS
     // RACEMATE_DDB=1: the other overlays draw into a device bitmap again, for comparison.
-    if(o.kind!=TrackMapKind && o.kind!=RadarKind && o.kind!=TrafficKind && GetEnvironmentVariableW(L"RACEMATE_DDB",nullptr,0)) dib=false;
+    if(!direct && GetEnvironmentVariableW(L"RACEMATE_DDB",nullptr,0)) dib=false;
 #endif
     if(dib) {
         BITMAPINFO info{}; info.bmiHeader={sizeof(BITMAPINFOHEADER),width,-height,1,32,BI_RGB}; void* bits=nullptr;
-        o.bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,nullptr,0); o.dibPixels=static_cast<std::uint32_t*>(bits); o.pixels=o.kind==TrackMapKind || o.kind==RadarKind || o.kind==TrafficKind?static_cast<std::uint32_t*>(bits):nullptr;
+        o.bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,nullptr,0); o.dibPixels=static_cast<std::uint32_t*>(bits); o.pixels=direct?o.dibPixels:nullptr;
     }
     if(!o.bitmap) { o.bitmap=CreateCompatibleBitmap(screen,width,height); o.pixels=nullptr; }
     o.original=SelectObject(o.dc,o.bitmap);
     ReleaseDC(o.window,screen);
     const int size=std::max(8,MulDiv(14,dpi*o.place.scale,9600));
-    auto font=[&](int pixels,int weight){ return CreateFontW(-pixels,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI"); };
+    o.bufferFont=face;
+    auto font=[&](int pixels,int weight){ return MakeOverlayFont(face,pixels,weight); };
     auto scaled=[&](int pixels){ return MulDiv(pixels,dpi*o.place.scale,9600); };
     // The Adjustments' name in about an eighth of the height; the value in two fifths of it, or in a size that fits
     // six characters across a narrow overlay.
@@ -3262,6 +3424,22 @@ bool PaintBackgroundOpacity(Overlay& o) { HRGN whole=nullptr; return PaintBackgr
 #ifdef RACEMATE_DIAGNOSTICS
 std::array<LONGLONG,OverlayCount> refreshTicks{}; // Scene, changed areas and drawing into the buffer, per kind.
 #endif
+// Apply opacity to the whole lamp, including text, in premultiplied BGRA.
+// The optional solid panel is already blended in BuildScene.
+void ComposeIndicators(Overlay& o) {
+    const auto& i=o.indicators;
+    const int first=o.paintedLevels[i.abs?0:1], second=o.paintedLevels[1];
+    GdiFlush();
+    for(int y=0;y<o.height;++y) for(int x=0;x<o.width;++x) {
+        auto& p=o.pixels[y*o.width+x];
+        if(!p || p>>24) continue; // Transparent space or the move-mode backdrop.
+        const bool last=i.Both() && (i.vertical?y>=o.height/2:x>=o.width/2);
+        const int alpha=i.background?255:((last?second:first)*255+50)/100;
+        if(alpha==255) p|=0xff000000u;
+        else p=(std::uint32_t(alpha)<<24) | (((p>>16)*alpha/255)<<16) |
+            ((((p>>8)&255)*alpha/255)<<8) | ((p&255)*alpha/255);
+    }
+}
 void RefreshOverlay(Overlay& o) {
     ProfileScope profile(true,[&]{ return ProfileName(o,"update (scene, changes, drawing, present)"); });
 #ifdef RACEMATE_DIAGNOSTICS
@@ -3272,9 +3450,13 @@ void RefreshOverlay(Overlay& o) {
     if(client.right<=0 || client.bottom<=0) return;
     const int dpi=GetDpiForWindow(o.window);
     // The buffer comes first: building the scene measures text with its fonts.
-    // The Side Warning's buffer holds both bars: its window shows the left half, the mirror the right.
+    // The Side by Side's buffer holds both bars: its window shows the left half, the mirror the right.
     const int width=client.right*(o.kind==SideWarningKind?2:1);
     const bool resized=EnsureBuffer(o,width,client.bottom,dpi);
+    if(o.kind==IndicatorsKind) {
+        const auto levels=LampLevels(o);
+        if(levels!=o.paintedLevels) { o.paintedLevels=levels; o.scene.clear(); }
+    }
     { ProfileScope p(true,[&]{ return ProfileName(o,"  scene"); }); BuildScene(o,width,client.bottom,dpi,app.sceneBuffer); }
     // A transparent window keeps what it was last given: an unchanged scene needs neither drawing nor presenting.
     // Opacity changes present on their own (ApplyOpacity); size and DPI changes come as a new buffer.
@@ -3338,6 +3520,7 @@ void RefreshOverlay(Overlay& o) {
             for(DWORD i=0;i<region->rdh.nCount;++i) o.spoutDirty.push_back({static_cast<unsigned>(std::max(0L,rects[i].left)),static_cast<unsigned>(std::max(0L,rects[i].top)),static_cast<unsigned>(std::max(0L,rects[i].right)),static_cast<unsigned>(std::max(0L,rects[i].bottom))});
         }
     }
+    if(o.layeredAlpha && o.kind==IndicatorsKind && o.pixels) ComposeIndicators(o);
     if(o.layeredAlpha && (o.kind==RadarKind || o.kind==TrafficKind) && o.pixels) {
         // GDI leaves its pixels without alpha: all but the transparent background become opaque.
         GdiFlush(); for(std::uint32_t* p=o.pixels,*end=p+static_cast<size_t>(o.width)*o.height;p<end;++p) if(*p && !(*p>>24)) *p|=0xff000000u;
@@ -3351,7 +3534,7 @@ void RefreshOverlay(Overlay& o) {
     if(dirty) { InvalidateRgn(o.window,dirty,FALSE); DeleteObject(dirty); }
     else InvalidateRect(o.window,nullptr,FALSE);
 }
-// X/Y store the fixed corner, rather than the changing top-left origin.
+// X/Y store the anchor corner, rather than the changing top-left origin.
 void CaptureOverlayCorner(Overlay& o) {
     if(!o.window) return;
     RECT r{}; GetWindowRect(o.window,&r);
@@ -3382,13 +3565,13 @@ void ApplyOpacity(const Overlay& o) {
         if(o.mirror) SetLayeredWindowAttributes(o.mirror,0,static_cast<BYTE>(o.place.opacity*255/100),LWA_ALPHA);
     }
 }
-// The monitor the Side Warning's bars go on: while one is dragged, the one under the mouse, so they move over as
+// The monitor the Side by Side's bars go on: while one is dragged, the one under the mouse, so they move over as
 // soon as it gets there; otherwise the one where they are.
 HMONITOR SideMonitor(const Overlay& o,const RECT& at) {
     POINT cursor{};
     return (o.dragging || o.mirrorDragging) && GetCursorPos(&cursor)?MonitorFromPoint(cursor,MONITOR_DEFAULTTONEAREST):MonitorFromRect(&at,MONITOR_DEFAULTTONEAREST);
 }
-// The Side Warning's right bar: as far from the right edge of the monitor as the left bar is from its left edge.
+// The Side by Side's right bar: as far from the right edge of the monitor as the left bar is from its left edge.
 void PlaceMirror(const Overlay& o) {
     RECT r{}; GetWindowRect(o.window,&r); MONITORINFO info{sizeof(info)};
     if(!GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&info)) return;
@@ -3433,7 +3616,7 @@ void CreateOverlayWindow(Overlay& o) {
     Fit(o,true);
 }
 void UpdateFrame(Overlay& o);
-// The Side Warning's right bar shows the right half of its overlay's buffer. Dragged while overlays are moved, it
+// The Side by Side's right bar shows the right half of its overlay's buffer. Dragged while overlays are moved, it
 // takes the left bar along, which keeps the place.
 LRESULT CALLBACK MirrorProc(HWND w,UINT m,WPARAM wp,LPARAM lp) {
     auto* o=reinterpret_cast<Overlay*>(GetWindowLongPtrW(w,GWLP_USERDATA));
@@ -3509,7 +3692,7 @@ void UpdateRing(Overlay& o,HWND window,int style,HWND& frame,int& frameState,REC
     frameState=state; frameRect=r;
     SetWindowPos(frame,HWND_TOPMOST,r.left,r.top,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW); InvalidateRect(frame,nullptr,FALSE);
 }
-// The overlay's ring, and the Side Warning's right bar its own alike: both bars look the same while placed or edited.
+// The overlay's ring, and the Side by Side's right bar its own alike: both bars look the same while placed or edited.
 void UpdateFrame(Overlay& o) {
     UpdateRing(o,o.window,FrameStyleOf(o),o.frame,o.frameState,o.frameRect);
     if(!o.mirror) return;
@@ -3545,7 +3728,7 @@ bool OverlayDue(Overlay& o,int rate) {
     }
     return RefreshDue(o.due,app.now,1000/rate,app.timerMs/2);
 }
-// The spotter's report for the Side Warning. A side stays lit 300 ms after it clears, so its bar does not flicker
+// The spotter's report for the Side by Side. A side stays lit 300 ms after it clears, so its bar does not flicker
 // when iRacing's report wavers. The preview has a car 1.5 m ahead on the left and two cars on the right.
 void UpdateSide() {
     if(app.preview) { app.side={1,2,1.5,std::numeric_limits<double>::quiet_NaN()}; app.sideSeen={}; return; }
@@ -3558,7 +3741,7 @@ void UpdateSide() {
     hold(now.right,now.rightAt,app.side.right,app.side.rightAt,app.sideSeen[1]);
 }
 // The Radar's cars within its range; the preview has a car beside you on the left, two on the right (you are at the
-// edge of three wide, as the Side Warning shows), one ahead and one behind.
+// edge of three wide, as the Side by Side shows), one ahead and one behind.
 void UpdateRadar(Overlay& o) {
     if(app.preview) {
         constexpr int left=1,beside=2,outside=4,ahead=0,behind=6;
@@ -3627,7 +3810,8 @@ void UpdateAdjustments() {
 // the per-pixel Windows buffers contain premultiplied alpha.
 std::string SpoutSenderName(const Overlay& o) {
     const auto layout=std::find_if(app.layouts.begin(),app.layouts.end(),[&](const Layout& l){return l.id==o.layout;});
-    const std::wstring wide=L"RaceMate - "+(layout!=app.layouts.end()?layout->name:L"Layout "+std::to_wstring(o.layout))+L" - "+Name(o);
+    const auto sender=o.legacySideSender && o.customName.empty()?Numbered(Sections[o.kind],o.number):Name(o);
+    const std::wstring wide=L"RaceMate - "+(layout!=app.layouts.end()?layout->name:L"Layout "+std::to_wstring(o.layout))+L" - "+sender;
     const int bytes=WideCharToMultiByte(CP_UTF8,0,wide.data(),static_cast<int>(wide.size()),nullptr,0,nullptr,nullptr);
     std::string name(static_cast<size_t>(bytes),'\0');
     WideCharToMultiByte(CP_UTF8,0,wide.data(),static_cast<int>(wide.size()),name.data(),bytes,nullptr,nullptr);
@@ -3707,8 +3891,16 @@ void UpdateOverlays(bool force=true) {
             const auto mirror=GetWindowLongPtrW(o.mirror,GWL_EXSTYLE), wanted=app.edit?(mirror&~WS_EX_TRANSPARENT):(mirror|WS_EX_TRANSPARENT);
             if(mirror!=wanted) SetWindowLongPtrW(o.mirror,GWL_EXSTYLE,wanted);
         }
-        // The Side Warning shows a bar while a car is beside you on its side, both while overlays are moved.
+        // The Side by Side shows a bar while a car is beside you on its side, both while overlays are moved.
         bool shown=visible, mirrored=false;
+        bool lampsChanged=false;
+        if(visible && o.kind==IndicatorsKind) {
+            const auto levels=LampLevels(o);
+            lampsChanged=levels!=o.paintedLevels;
+            shown=app.preview || app.edit || (Driving() && (levels[0] || levels[1]));
+            // Keep the OBS sender alive with a transparent frame between pulses.
+            visible=shown || (Driving() && (toObs || Editing(o)));
+        }
         if(o.kind==TrafficKind) {
             // While you drive with a car within the gap, and half a second after, so it doesn't flicker at its edge.
             if(visible) UpdateTraffic(o);
@@ -3748,10 +3940,13 @@ void UpdateOverlays(bool force=true) {
         if(!visible || !toObs) o.spout.reset();
         UpdateFrame(o);
         if(visible) {
+            // A lamp has no moving parts. A state change is immediate, and a
+            // steady display needs no scene rebuild. OBS can still retry a send.
+            if(o.kind==IndicatorsKind && !force && !lampsChanged && o.due && !o.scene.empty() && !toObs) continue;
             const int dpi=GetDpiForWindow(o.window);
             RECT client{}; GetClientRect(o.window,&client);
             const int rate=RefreshRate(o);
-            if(force) o.due=app.now+1000/rate;
+            if(force || lampsChanged) o.due=app.now+1000/rate;
             else if(!OverlayDue(o,rate)) continue;
             if(client.bottom!=MulDiv(BaseHeight(o),dpi*o.place.scale,9600) || client.right!=MulDiv(OverlayWidth(o),dpi*o.place.scale,9600)) { Fit(o); InvalidateModel(); }
             RefreshOverlay(o);
@@ -3823,19 +4018,28 @@ constexpr UINT RefreshUiMessage=WM_APP+2, RemoveOverlayMessage=WM_APP+4; // lPar
 // Posted by the telemetry thread when iRacing has a new frame.
 constexpr UINT TelemetryMessage=WM_APP+3;
 // Your class's best lap (iRacing's) and best sectors (observed), before this frame's own: the Lap Times compare with them.
-void UpdateClassBests() {
-    auto& b=app.classBests; b.lap=-1; b.sectors.assign(app.sectors.Count(),-1);
-    const int me=app.frame.player;
-    if(me<0 || me>=MaxCars) return;
-    int classId=-1;
-    for(const auto& d:app.session.drivers) if(d.index==me) classId=d.classId;
-    for(const auto& d:app.session.drivers) {
-        if(d.index<0 || d.index>=MaxCars || d.paceCar || d.spectator || d.classId!=classId) continue;
-        const double best=app.frame.cars[d.index].best;
-        if(best>0 && (b.lap<0 || best<b.lap)) b.lap=best;
+struct LiveClassBests final : ClassBests {
+    mutable size_t playerSlot=0;
+    double Lap() const override {
+        const auto& drivers=app.session.drivers;
+        const int me=app.frame.player;
+        if(me<0 || me>=MaxCars) return -1;
+        // Validate the cached slot on each crossing, including driver swaps and roster changes.
+        if(playerSlot>=drivers.size() || drivers[playerSlot].index!=me) {
+            const auto it=std::find_if(drivers.begin(),drivers.end(),[&](const Driver& d){return d.index==me;});
+            if(it==drivers.end()) return -1;
+            playerSlot=it-drivers.begin();
+        }
+        double result=-1;
+        for(const auto& d:drivers) {
+            if(d.index<0 || d.index>=MaxCars || d.paceCar || d.spectator || d.classId!=drivers[playerSlot].classId) continue;
+            const double best=app.frame.cars[d.index].best;
+            if(best>0 && (result<0 || best<result)) result=best;
+        }
+        return result;
     }
-    for(int k=0;k<app.sectors.Count();++k) b.sectors[k]=app.sectors.ClassBest(me,k);
-}
+    double Sector(int index) const override { return app.sectors.ClassBest(app.frame.player,index); }
+} liveClassBests;
 void ProcessFrame(bool connected) {
     if(!connected && app.sectors.Count()) app.sectors.Reset();
     if(!connected) app.passing.Update(app.session,Frame{});
@@ -3845,7 +4049,7 @@ void ProcessFrame(bool connected) {
         if(app.frame.time!=app.lastFrameTime) { app.lastFrameTime=app.frame.time; ++app.framesProcessed; }
         { ProfileScope p("analysis: pit history"); app.pitHistory.Update(app.session,app.frame); }
         { ProfileScope p("analysis: top speeds"); app.topSpeeds.Update(app.session,app.frame); }
-        { ProfileScope p("analysis: lap times"); UpdateClassBests(); app.lapTimes.Update(app.session,app.frame,&app.classBests); }
+        { ProfileScope p("analysis: lap times"); app.lapTimes.Update(app.session,app.frame,&liveClassBests); }
         // Always, about 2 us a frame: records stay complete when a sector view is opened mid-session.
         { ProfileScope p("analysis: sector timing"); app.sectors.Update(app.session,app.frame); }
         { ProfileScope p("analysis: passing times"); app.passing.Update(app.session,app.frame); LoadPaceProfiles(app.session); SavePaceProfiles(app.session); }
@@ -3950,7 +4154,7 @@ LRESULT CALLBACK OverlayProc(HWND w,UINT m,WPARAM wp,LPARAM lp) {
     case WM_EXITSIZEMOVE: o->dragging=false; HideGuides(); CaptureOverlayCorner(*o); Save(); return 0;
     case WM_WINDOWPOSCHANGING:
         if(auto* p=reinterpret_cast<WINDOWPOS*>(lp); o->dragging && !(p->flags&SWP_NOMOVE)) SnapDrag(*o,*p);
-        // The Side Warning's bars are dragged up or down, or onto another monitor; across they keep their distance apart.
+        // The Side by Side's bars are dragged up or down, or onto another monitor; across they keep their distance apart.
         if(auto* p=reinterpret_cast<WINDOWPOS*>(lp); o->kind==SideWarningKind && !(p->flags&SWP_NOMOVE)) {
             RECT now{}; GetWindowRect(w,&now); const int width=p->flags&SWP_NOSIZE?now.right-now.left:p->cx, height=p->flags&SWP_NOSIZE?now.bottom-now.top:p->cy;
             const RECT at{p->x,p->y,p->x+width,p->y+height}; MONITORINFO info{sizeof(info)};
@@ -3969,6 +4173,7 @@ LRESULT CALLBACK OverlayProc(HWND w,UINT m,WPARAM wp,LPARAM lp) {
 #include "RaceControl.inc"
 #include "MainWindow.inc"
 #include "Updates.inc"
+#include "FontPicker.inc"
 #include "Bands.inc"
 #include "OverlaysPage.inc"
 #include "OverlayPane.inc"
@@ -4076,7 +4281,7 @@ LRESULT CALLBACK MainProc(HWND w,UINT m,WPARAM wp,LPARAM lp) {
         ApplyUiDpi(); return 0;
     }
     case WM_DESTROY:
-        trackMap.task.Cancel(); app.pump.Stop();
+        trackMap.task.Cancel(); trackMap.calibration.Cancel(); app.pump.Stop();
         if(!app.diagnostics) { RememberWindowPlacement(); Save(); SaveBraking(); }
         CloseRaceControl();
         KillTimer(w,1); Shell_NotifyIconW(NIM_DELETE,&app.tray);
@@ -4112,6 +4317,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
         mutex=CreateMutexW(nullptr,FALSE,L"Local\\RaceMate.SingleInstance");
         if(mutex && GetLastError()==ERROR_ALREADY_EXISTS) { HWND existing=FindWindowW(L"RaceMate.Settings",nullptr); if(existing) { ShowWindow(existing,SW_RESTORE); SetForegroundWindow(existing); } CloseHandle(mutex); return 0; }
     }
+    OverlayFontStore fonts;
+    overlayFonts=&fonts;
     if(!app.diagnostics) {
         // Same as Task Manager's efficiency mode: the simulator always wins CPU time, and Windows may
         // run RaceMate on efficient cores at low clock speeds. A refresh takes well under a millisecond.
@@ -4167,7 +4374,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     if(wcsstr(args,L"--verify-editor")) return RunEditorCheck();
     if(wcsstr(args,L"--benchmark-renderers")) return RunRendererBenchmark();
     if(wcsstr(args,L"--benchmark-spout")) return RunSpoutBenchmark(wcsstr(args,L"--benchmark-spout-on")!=nullptr);
-    if(diagnostics) return RunDiagnostics();
+    if(diagnostics) return RunDiagnostics(wcsstr(args,L"--fonts-only")!=nullptr);
     if(wcsstr(args,L"--benchmark-tick")) return RunTickBenchmark();
     if(wcsstr(args,L"--benchmark-live")) return RunLiveBenchmark();
 #endif

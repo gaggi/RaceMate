@@ -35,8 +35,11 @@ The script stops on a failed configure, build, test or diagnostic command. A tes
 | `RaceMateTests` | Core, telemetry, prediction, pit and event regression tests |
 | `RaceMateUpdateTests` | Update metadata/parser, file replacement and updater regression tests |
 | `RaceMateTrackMapTests` | Track identity, SVG preparation, projection and asset validation tests |
+| `RaceMateSpoutPixelTests` | Pixel conversion and alpha tests for OBS output |
+| `RaceMateSpoutTests` | Optional hardware test for Spout2, built explicitly |
+| `RaceMateFakeIRacing` | Synthetic session for the live benchmark |
 
-CTest registers **CoreAndTelemetry**, **Updater** and **TrackMap**. To rerun the suite after an existing build:
+CTest registers **CoreAndTelemetry**, **Updater**, **TrackMap** and **SpoutPixels**. After building, rerun the suite with the following command.
 
 ```powershell
 ctest --test-dir build/x64 -C Release --output-on-failure
@@ -48,6 +51,7 @@ If CTest is not on PATH, use `ctest.exe` beside the CMake executable selected by
 .\build\x64\Release\RaceMateTests.exe
 .\build\x64\Release\RaceMateUpdateTests.exe
 .\build\x64\Release\RaceMateTrackMapTests.exe
+.\build\x64\Release\RaceMateSpoutPixelTests.exe
 ```
 
 ## GUI diagnostics
@@ -62,9 +66,13 @@ After the diagnostic target has been built, it can be run separately:
 & .\build\x64\Release\RaceMateDiagnostics.exe --diagnostics | Out-Host
 ```
 
+For just the overlay font checks and preview captures, run `RaceMateDiagnostics.exe --diagnostics --fonts-only`. The check exercises the nine suggested families, the installed font picker, per-overlay overrides and fallback for a missing family. It replaces the diagnostic settings and report in `build/qa`.
+
 Piping to `Out-Host` makes PowerShell wait for this GUI executable, as the build script does. Check its exit code as well as `build/qa/controls.txt`.
 
 Diagnostics exercise the actual native windows with controlled sample data. Checks cover navigation, DPI, persistence, layout switching, columns, forecasts, weather, pit states, replay controls, splitters and overlay visibility. BMP captures are written under `build/qa`.
+
+For [Driving Indicators](overlays.md#driving-indicators), the core tests exercise each wheelspin threshold, independent pulse timing, gear changes and lateral slides. The GUI checks cover presets, the custom slider, persistence and lamp rendering. `--benchmark-live` reports the pulses observed in 30 seconds of synthetic driving. Expect three ABS and six SLIP pulses. A real drive is still needed to judge sensitivity on a particular car.
 
 Diagnostics and GUI benchmarks use **`build/qa/settings.ini`**, not personal preferences. Diagnostic startup does not register Windows startup or perform an update check. Official-map checks use the separate **`build/qa/trackmaps/v1`** cache and skip layouts without a `source.txt` marker; the report identifies skipped real-map checks. An existing incomplete/older map cache can still trigger optional-layer retrieval through the normal loader, so use a complete current cache for offline reproduction.
 
@@ -107,7 +115,7 @@ For controlled comparisons:
 
 Three environment variables refine the live benchmark. `RACEMATE_COMMAND_TIMING=1` adds the drawing time per overlay and draw command type, with how often each type changed and how much of each overlay was repainted; GDI is flushed after every command, so the totals run slightly higher than without it. With it the report also splits the screen copy into BeginPaint, BitBlt and EndPaint with the area copied, and the track map's car markers into lookup, blending and drawing new ones. `RACEMATE_DDB=1` makes every overlay except the track map draw into a device bitmap instead of a DIB, the earlier behavior, for comparison. `RACEMATE_FULL_COPY=1` copies the whole window on every refresh, which separates the copy's fixed cost from its cost per pixel.
 
-`--verify-alpha` checks **Opacity for the background only** rendering and writes `build/qa/gdi-alpha-regression.txt`. Every overlay is drawn at several sizes, DPIs, opacities and corner settings, with changing content. Each partial repaint must match a whole repaint and the original reference composition pixel for pixel. Run it after any change to `PaintBackgroundOpacity` or the track map's blending. It needs the Lime Rock map under `build/qa/renderer-track-cache/353`, a copy of `build/qa/trackmaps/v1/353`.
+`--verify-alpha` checks rendering with **Fade background only** enabled and writes `build/qa/gdi-alpha-regression.txt`. Every overlay is drawn at several sizes, DPIs, opacities and corner settings, with changing content. Each partial repaint must match a whole repaint and the original reference composition pixel for pixel. Run it after any change to `PaintBackgroundOpacity` or the track map's blending. It needs the Lime Rock map under `build/qa/renderer-track-cache/353`, a copy of `build/qa/trackmaps/v1/353`.
 
 The tick benchmark writes `build/qa/benchmark.txt`. The live benchmark runs the real application for 30 s against `RaceMateFakeIRacing`, a stand-in for iRacing that publishes 60 cars at 60 Hz under shared-memory and event names of its own, and writes `build/qa/live-benchmark.txt`: CPU in cycles for the process and the main thread, frames processed, the main thread's time per part, and for every overlay how evenly it refreshes and how old its data is. Windows' own CPU times are sampled on its 15.6 ms clock and miss timer-driven work, so compare cycles. Treat results as measurements of that machine, build, scene and configuration. More visible overlays or a faster map rate changes the workload. GUI diagnostics also report some rendering timings and GDI handle checks in `controls.txt`.
 
@@ -156,12 +164,12 @@ This produces `resources/brand-logos.png` and `src/BrandLogos.inc`. Icon-generat
 
 The version is declared in `project(RaceMate VERSION ...)` in [CMakeLists.txt](../CMakeLists.txt). Before publishing a release, update that version, validate the change and commit it. A matching pushed `v*` tag triggers the [release workflow](../.github/workflows/release.yml).
 
-For a version that is ready to publish, the tag sequence is:
+For a version that is ready to publish, set the tag to the matching version.
 
 ```powershell
-# Example only: use the new version declared in CMakeLists.txt.
-git tag v0.2.0
-git push origin v0.2.0
+$tag = 'vX.Y.Z'  # Replace X.Y.Z with the version declared in CMakeLists.txt.
+git tag $tag
+git push origin $tag
 ```
 
 The workflow checks tag/version agreement, builds and tests **x64** and **Win32/x86** on Windows, then publishes the executable, ZIP and SHA-256 file for each architecture. Each ZIP currently contains `RaceMate.exe` and the root `README.md`; use its absolute documentation links when reading the packaged README outside a checkout.

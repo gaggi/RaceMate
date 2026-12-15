@@ -15,7 +15,17 @@ bool Export(HWND window,const std::wstring& path,bool transparentChecker=false) 
         for(int pass=0;pass<5;++pass) { MSG message{}; while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&message); Sleep(20); }
         PrintWindow(window,dc,PW_RENDERFULLCONTENT);
     }
+    else if(UiTheme::IsClass(window,L"#32770")) {
+        // WM_PRINT positions the dialog's children relative to its outer frame.
+        RECT outer{}; POINT client{}; GetWindowRect(window,&outer); ClientToScreen(window,&client);
+        FillRect(dc,&r,UiTheme::BackgroundBrush());
+        const int saved=SaveDC(dc);
+        SetViewportOrgEx(dc,outer.left-client.x,outer.top-client.y,nullptr);
+        SendMessageW(window,WM_PRINT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT|PRF_CHILDREN|PRF_ERASEBKGND);
+        RestoreDC(dc,saved);
+    }
     else SendMessageW(window,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT);
+    GdiFlush(); // Complete batched text and child controls before reading DIB memory.
     if(transparentChecker) {
         auto* pixels=static_cast<uint32_t*>(bits);
         // Premultiplied pixels over a checkerboard, as the desktop would show them.
@@ -87,7 +97,59 @@ int RunEditorCheck() {
     report<<"Each overlay's page shows it on the screen: "<<(ok?"PASS":"FAIL")<<"\n";
     return ok?0:2;
 }
-int RunDiagnostics() {
+bool FontDiagnostics(std::ostream& report) {
+    auto& laps=First(LapTimesKind); auto& standings=First(StandingsKind);
+    const auto oldLaps=laps.place,oldTable=standings.place;
+    const int original=app.defaultFont;
+    laps.place.font=-1; laps.place.enabled=standings.place.enabled=true;
+    standings.place.font=overlayFonts->Id(L"Tahoma");
+    bool ok=true;
+    int number=0;
+    for(const auto name:RecommendedFonts) {
+        app.defaultFont=overlayFonts->Id(name); UpdateOverlays();
+        const auto& face=overlayFonts->faces[app.defaultFont];
+        wchar_t actual[LF_FACESIZE]{};
+        const auto old=SelectObject(laps.dc,laps.fonts[Regular]);
+        GetTextFaceW(laps.dc,LF_FACESIZE,actual); SelectObject(laps.dc,old);
+        const bool changed=face.available && face.family && !_wcsicmp(actual,name) &&
+            laps.bufferFont==app.defaultFont && standings.bufferFont==standings.place.font;
+        if(!changed) report<<"  Font "<<number<<" unavailable or stale, selected "<<laps.bufferFont<<", expected "<<app.defaultFont<<"\n";
+        ok=changed && Export(laps.window,L"build\\qa\\font-"+std::to_wstring(number++)+L".bmp") && ok;
+    }
+    // Choose a locally installed family beyond the short list. Exercise a
+    // no-match search and the disabled confirmation button as well.
+    FontPicker picker; picker.selected=L"Segoe UI";
+    HWND dialog=CreateDialogParamW(app.instance,MAKEINTRESOURCEW(230),app.main,FontPicker::Dialog,reinterpret_cast<LPARAM>(&picker));
+    if(dialog) {
+        ShowWindow(dialog,SW_SHOWNOACTIVATE);
+        SetDlgItemTextW(dialog,231,L"_no_such_family_");
+        ok=!picker.usable && !IsWindowEnabled(GetDlgItem(dialog,IDOK)) && ok;
+        SetDlgItemTextW(dialog,231,L"verdana");
+        ok=picker.usable && picker.selected==L"Verdana" && IsWindowEnabled(GetDlgItem(dialog,IDOK)) && ok;
+        if(picker.usable) standings.place.font=overlayFonts->Id(picker.selected.c_str());
+        SetDlgItemTextW(dialog,231,L"");
+        RedrawWindow(dialog,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        PumpFor(150);
+        ok=Export(dialog,L"build\\qa\\font-picker.bmp") && ok;
+        DestroyWindow(dialog);
+    } else ok=false;
+    Save(); standings.place.font=-1; app.defaultFont=0; Load(); UpdateOverlays();
+    ok=overlayFonts->faces[app.defaultFont].name==L"Barlow Condensed" && laps.place.font<0 &&
+        standings.place.font>=0 && overlayFonts->faces[standings.place.font].name==L"Verdana" &&
+        ColumnWidth(standings,BestColumn)>=overlayFonts->faces[standings.place.font].widths.time &&
+        ColumnWidth(standings,GapColumn)>=overlayFonts->faces[standings.place.font].widths.leader && ok;
+    ok=Export(standings.window,L"build\\qa\\font-standings.bmp") && ok;
+    standings.place.font=overlayFonts->Id(L"RaceMate absent font");
+    Save(); Load(); UpdateOverlays();
+    ok=standings.bufferFont==0 && standings.place.font>=0 &&
+        overlayFonts->faces[standings.place.font].name==L"RaceMate absent font" && ok;
+    WindowCommand(standings,WindowFont,RowList::kButton,false,-1,[](const auto&,int){return 0;});
+    ok=standings.place.font==-1 && standings.bufferFont==app.defaultFont && ok;
+    app.defaultFont=original; laps.place=oldLaps; standings.place=oldTable; Save(); UpdateOverlays();
+    report<<"Overlay fonts, private faces, search, preview, inheritance, persistence and fallback: "<<(ok?"PASS":"FAIL")<<"\n";
+    return ok;
+}
+int RunDiagnostics(bool fontsOnly=false) {
     // ok: the checks since the last one that reported it; allOk: every check. Each report line is its own verdict.
     bool allOk=true;
     MONITORINFO monitor{sizeof(monitor)};
@@ -105,6 +167,7 @@ int RunDiagnostics() {
     app.preview=true; app.edit=false; PreviewData(0); UpdateStatus(); RefreshPage();
     SetWindowPos(app.main,nullptr,-30000,-30000,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
     ShowWindow(app.main,SW_SHOWNOACTIVATE); UpdateWindow(app.main);
+    if(fontsOnly) return FontDiagnostics(report)?0:2;
     bool ok=Export(app.main,L"build\\qa\\main-overlays.bmp");
     bool sectorChecked=false;
     {
@@ -447,6 +510,7 @@ int RunDiagnostics() {
         ShowPage(Page::Overlays); UpdateWindow(app.main); pagesOk=!IsWindowVisible(ui.hint) && IsWindowVisible(ui.pane) && pagesOk;
         report<<"Main window pages, banner and navigation: "<<(pagesOk && ui.page==Page::Overlays?"PASS":"FAIL")<<"\n"; allOk=(pagesOk && ui.page==Page::Overlays) && allOk;
     }
+    allOk=FontDiagnostics(report) && allOk;
     const bool viewportOk=MainDpiDiagnostics(report);
     report<<"Main window DPI changes keep the current page: "<<(viewportOk?"PASS":"FAIL")<<"\n";
     allOk=viewportOk && allOk;
@@ -593,7 +657,7 @@ int RunDiagnostics() {
         app.reserveTenths=-100; { PitWindow w; w.fuelAtEnd=3; reserveOk=std::abs(FuelAtFinish(w,3)+7)<1e-9 && reserveOk; }
         app.reserveTenths=20; { PitWindow w; w.fuelAtEnd=3; reserveOk=FuelAtFinish(w,3)==3 && reserveOk; }
         app.reserveTenths=savedTenths; app.reserveInLaps=savedLaps; InvalidateModel(); Save();
-        // The consumption to plan with: a 5-lap average or one by hand, stored. The strip shows the chosen figures, as the panel does.
+        // Fuel use per lap: a 5-lap average or one by hand, stored. The strip shows the chosen figures, as the panel does.
         const int savedBasis=app.fuelBasis, savedManual=app.manualBurnHundredths;
         app.fuelBasis=BasisManual; app.manualBurnHundredths=285; Save(); app.fuelBasis=BasisAverage10; app.manualBurnHundredths=0; Load(); InvalidateModel();
         reserveOk=app.fuelBasis==BasisManual && app.manualBurnHundredths==285 && std::abs(BasisEstimate(Plan()).consumption-2.85)<1e-9 && BasisMetric()<0 && reserveOk;
@@ -620,16 +684,24 @@ int RunDiagnostics() {
         laps.place.enabled=true; UpdateOverlays();
         auto shows=[&](const std::wstring& text,COLORREF color){ return std::any_of(laps.scene.begin(),laps.scene.end(),[&](const DrawCommand& c){ return c.text==text && c.color==color; }); };
         lapsOk=laps.window && shows(L"0:53.412",Ink::Purple) && shows(L"L18",Ink::Label) && shows(L"CAUTION",Ink::Muted) && shows(L"STINT AVG (13)",Ink::Label) && lapsOk;
-        lapsOk=Export(laps.window,L"build\\qa\\lap-times.bmp") && lapsOk;
+        lapsOk=shows(L"vs. Personal best",Ink::Label) && !shows(L"LAP",Ink::Label) && Export(laps.window,L"build\\qa\\lap-times.bmp") && lapsOk;
         laps.lapTimes={5,false,false,true}; Save(); laps.lapTimes={}; Load();
         lapsOk=laps.lapTimes.laps==5 && !laps.lapTimes.gap && !laps.lapTimes.stint && laps.lapTimes.best && OverlayWidth(laps)==LapTimesNarrow &&
             HeightWithTitle(laps)==32+5*LapTimesRow+LapTimesSummary+FooterHeight(laps) && lapsOk;
+        laps.lapTimes.laps=10; Fit(laps); UpdateOverlays();
+        lapsOk=shows(L"CAUTION",Ink::Muted) && !shows(L"vs. Personal best",Ink::Label) && Export(laps.window,L"build\\qa\\lap-times-compact.bmp") && lapsOk;
         // Sectors beside the laps, time over gap, against a reference chosen and stored.
-        laps.lapTimes={10,true,true,true,SectorTimesAndGaps,ReferenceSessionBest}; Fit(laps); UpdateOverlays();
+        laps.lapTimes={10,true,true,true,SectorTimesAndGaps,ReferenceSessionBest,true,true}; Fit(laps); UpdateOverlays();
         const auto signedIn=[&](COLORREF color){ return std::any_of(laps.scene.begin(),laps.scene.end(),[&](const DrawCommand& c){ return c.color==color && (c.text.rfind(L"+",0)==0 || c.text.rfind(L"\u2212",0)==0); }); };
-        lapsOk=OverlayWidth(laps)==LapTimesWidth+3*LapSectorWidth && HeightWithTitle(laps)==32+10*LapTimesTallRow+LapTimesSummary+FooterHeight(laps)
+        lapsOk=OverlayWidth(laps)==LapTimesWidth+3*LapSectorWidth && HeightWithTitle(laps)==32+LapHeadingHeight(laps.lapTimes)+10*LapTimesTallRow+LapTimesSummary+FooterHeight(laps)
+            && shows(L"vs. Session best",Ink::Label) && shows(L"LAP",Ink::Label) && shows(L"GAP",Ink::Label) && shows(L"S3",Ink::Label)
             && signedIn(Ink::Green) && signedIn(Ink::Red) && shows(Format(PreviewLaps().bestSectors[0],3),Ink::Purple) && Export(laps.window,L"build\\qa\\lap-times-sectors.bmp") && lapsOk;
-        Save(); laps.lapTimes={}; Load(); lapsOk=laps.lapTimes.sectors==SectorTimesAndGaps && laps.lapTimes.reference==ReferenceSessionBest && lapsOk;
+        laps.lapTimes.gap=false; Fit(laps); UpdateOverlays();
+        lapsOk=shows(L"vs. Session best",Ink::Label) && !shows(L"GAP",Ink::Label) && shows(L"CAUTION",Ink::Muted) && lapsOk;
+        laps.lapTimes.showReference=false;
+        Save(); laps.lapTimes={}; Load(); Fit(laps); UpdateOverlays();
+        lapsOk=laps.lapTimes.sectors==SectorTimesAndGaps && laps.lapTimes.reference==ReferenceSessionBest && laps.lapTimes.columnHeaders
+            && !laps.lapTimes.showReference && !shows(L"vs. Session best",Ink::Label) && lapsOk;
         laps.lapTimes=savedLaps; laps.place.enabled=savedEnabled; Fit(laps); Save(); UpdateOverlays();
         app.refuelSetAt=0; SendMessageW(app.main,WM_HOTKEY,7,0);
         lapsOk=app.refuelSetAt && app.refuelText.rfind(L"+",0)==0 && app.refuelText.size()>3 && RefuelNote()==L"pit menu: "+app.refuelText && lapsOk;
@@ -698,6 +770,28 @@ int RunDiagnostics() {
         }
         RestoreTables(savedTables); app.frame=savedFrame; Save(); UpdateOverlays();
         report<<"Driver flag display settings, independent overlays and persisted disabled flags with PIT/OUT status retained: "<<(flagsOk?"PASS":"FAIL")<<"\n"; allOk=flagsOk && allOk;
+    }
+    {
+        bool okBadges=true;
+        const auto saved=Tables();
+        for(int kind:{RelativeKind,StandingsKind}) {
+            auto& o=First(kind); const auto section=Section(o);
+            WritePrivateProfileStringW(section.c_str(),L"ShowDriverStatus",nullptr,app.config.c_str());
+            for(const auto key:{L"ShowStatus",L"ShowTeamStatus",L"ShowTeam"})
+                WritePrivateProfileStringW(section.c_str(),key,L"1",app.config.c_str());
+            Load();
+            okBadges=!o.table.showStatus && TeamBadge(o) && okBadges;
+            Row row; row.driver.name="Driver"; row.driver.team="Team"; row.car.pit=true;
+            for(int mask=0;mask<4;++mask) {
+                o.table.showStatus=(mask&1)!=0; o.table.teamStatus=(mask&2)!=0;
+                Cell driver{},team{};
+                RenderCell(DriverColumn,row,o,driver); RenderCell(TeamColumn,row,o,team);
+                okBadges=(driver.badge==L"PIT")==o.table.showStatus && (team.badge==L"PIT")==o.table.teamStatus && okBadges;
+            }
+            Save(); Load(); okBadges=o.table.showStatus && TeamBadge(o) && okBadges;
+        }
+        RestoreTables(saved); Save(); UpdateOverlays();
+        report<<"Both name badges independently, old Team priority and saved choices: "<<(okBadges?"PASS":"FAIL")<<"\n"; allOk=okBadges && allOk;
     }
     {
         // Every new column, the status badge and class colors on and off; the previews are for review.
@@ -925,6 +1019,27 @@ int RunDiagnostics() {
         layoutOk=perLayoutPreviewOk && layoutOk;
         const auto streamSection=Section(stream), carSection=Section(car);
         bool senderNamesOk=SpoutSenderName(stream)=="RaceMate - Default - Relative";
+        {
+            // A numbered, isolated instance simulates old and new OBS configurations.
+            Overlay probe; probe.kind=SideWarningKind; probe.number=27;
+            const auto section=Section(probe);
+            auto check=[&](const wchar_t* values,const char* expected) {
+                if(!WritePrivateProfileSectionW(section.c_str(),values,app.config.c_str())) return false;
+                ReadInstance(probe);
+                return Name(probe)==L"Side by Side 27" && SpoutSenderName(probe)==expected;
+            };
+            const char* oldName="RaceMate - Default - Side Warning 27";
+            const char* newName="RaceMate - Default - Side by Side 27";
+            bool names=section==L"Side Warning 27" && check(L"SpoutOutput=0\0",newName);
+            names=check(L"SpoutOutput=1\0BarsApart=60\0",oldName) && probe.sideApart==60 && names;
+            names=check(L"SpoutOutput=0\0LastShows=3\0",oldName) && names;
+            probe.customName=L"Spotter";
+            names=SpoutSenderName(probe)=="RaceMate - Default - Spotter" && names;
+            names=check(L"SpoutOutput=1\0LegacySpoutName=0\0",newName) && names;
+            WritePrivateProfileStringW(section.c_str(),nullptr,nullptr,app.config.c_str());
+            report<<"Side by Side: preserved settings, legacy and new OBS names, custom sender: "<<(names?"PASS":"FAIL")<<"\n";
+            senderNamesOk=names && senderNamesOk;
+        }
         for(auto& l:app.layouts) if(l.id==second) l.name=L"OBS";
         stream.customName=L"Stream relative"; car.customName=L"Driver relative"; Save(); Load();
         layoutOk=Name(stream)==L"Stream relative" && Name(car)==L"Driver relative" && Section(stream)==streamSection && Section(car)==carSection && layoutOk;
@@ -1045,6 +1160,7 @@ int RunDiagnostics() {
         for(auto& o:app.overlays) if(o.number==1) { OpenOverlay(o); check(L"Name",2); }
         ShowPage(Page::Overlays); check(L"Name",2);
         for(int kind:{RelativeKind,FuelKind,WeatherKind}) { OpenOverlay(First(kind)); check(L"Header"); check(L"Footer"); }
+        for(int kind:{RelativeKind,StandingsKind}) { OpenOverlay(First(kind)); check(L"Status badges",5); }
         SetWindowPlacement(app.main,&saved); ShowPage(Page::Overlays);
         report<<"Expanded editors fit the narrowest window: "<<(fitOk?"PASS":"FAIL")<<"\n"; allOk=fitOk && allOk;
     }
@@ -1141,7 +1257,7 @@ int RunDiagnostics() {
         };
         ShowPage(Page::Overlays); aligned("Overlays");
         ShowPage(Page::Settings); aligned("Settings");
-        constexpr const char* pages[]={"Relative","Standings","Fuel Calculator","Pit Assist","Weather","Track Map","Side Warning","Radar","Traffic","Adjustments","Stream Cover","Lap Times"};
+        constexpr const char* pages[]={"Relative","Standings","Fuel Calculator","Pit Assist","Weather","Track Map","Side by Side","Radar","Traffic","Adjustments","Stream Cover","Lap Times","Driving Indicators"};
         static_assert(std::size(pages)==OverlayCount);
         for(int kind=0;kind<OverlayCount;++kind) { OpenOverlay(First(kind)); aligned(pages[kind]); }
         ShowPage(Page::Overlays);
@@ -1179,20 +1295,27 @@ int RunDiagnostics() {
         auto list=[]{ const HWND handle=FindWindowExW(ui.host.Content(),nullptr,L"LaunchMateRowList",nullptr); return handle?reinterpret_cast<RowList*>(GetWindowLongPtrW(handle,GWLP_USERDATA)):nullptr; };
         auto find=[&](const wchar_t* title){ if(auto* rows=list()) for(int i=0;i<static_cast<int>(rows->Rows().size());++i) if(rows->Rows()[i].title==title) return i; return -1; };
         OpenOverlay(relative);
-        int shows=find(L"Shows on"); choiceOk=shows>=0 && list()->Rows()[shows].choices.size()==4 && choiceOk;
+        int shows=find(L"Output"); choiceOk=shows>=0 && list()->Rows()[shows].choices.size()==4 && choiceOk;
         if(shows>=0) {
             list()->PressChoice(shows,2); choiceOk=!relative.place.enabled && relative.place.spout && choiceOk;
-            shows=find(L"Shows on"); choiceOk=list()->Rows()[shows].choice==2 && find(L"OBS alpha")>=0 && choiceOk;
+            shows=find(L"Output"); choiceOk=list()->Rows()[shows].choice==2 && find(L"OBS alpha")>=0 && choiceOk;
             list()->PressChoice(shows,1); choiceOk=relative.place.enabled && !relative.place.spout && find(L"OBS alpha")<0 && choiceOk;
         }
         const int decimals=find(L"Gap decimals"); if(decimals>=0) { list()->PressChoice(decimals,3); choiceOk=relative.table.gapDecimals==3 && choiceOk; } else choiceOk=false;
-        const int corner=find(L"Fixed corner"); if(corner>=0) { list()->PressChoice(corner,3); choiceOk=relative.place.growLeft && relative.place.growUp && choiceOk; } else choiceOk=false;
+        const int corner=find(L"Anchor corner"); if(corner>=0) { list()->PressChoice(corner,3); choiceOk=relative.place.growLeft && relative.place.growUp && choiceOk; } else choiceOk=false;
         relative.place=savedPlace; relative.table.gapDecimals=savedDecimals; Fit(relative); Save();
+        ShowPage(Page::Settings); choiceOk=find(L"Fuel use per lap")>=0 && choiceOk;
+        OpenOverlay(First(LapTimesKind)); choiceOk=find(L"Lap reference")>=0 && choiceOk;
+        OpenOverlay(First(AdjustmentsKind)); choiceOk=find(L"Display duration")>=0 && choiceOk;
+        auto& cover=First(StreamCoverKind); const auto image=cover.cover.image;
+        cover.cover.image=L"build\\qa\\main-overlays.bmp"; OpenOverlay(cover);
+        choiceOk=find(L"Aspect ratio")>=0 && choiceOk;
+        cover.cover.image=image;
         ShowPage(Page::Overlays);
         const bool savedEdit=app.edit; SendMessageW(app.main,WM_COMMAND,MAKEWPARAM(StatusButtonId,0),0);
         choiceOk=app.edit!=savedEdit && choiceOk; if(app.edit!=savedEdit) ToggleEdit();
         ShowPage(Page::Overlays);
-        report<<"Choices in rows: shows on, OBS alpha, gap decimals, fixed corner and the status bar's Move: "<<(choiceOk?"PASS":"FAIL")<<"\n"; allOk=choiceOk && allOk;
+        report<<"Choices in rows: Output, OBS alpha, gap decimals, anchor corner and the status bar's Move: "<<(choiceOk?"PASS":"FAIL")<<"\n"; allOk=choiceOk && allOk;
     }
     {
         // Beside an overlay's page and the layouts, the list of its layout's overlays: the layout marked on the
@@ -1890,7 +2013,7 @@ int RunDiagnostics() {
     }
     app.pitVisibility.Reset();
     app.preview=false; app.hidden=false; app.frame.pit=false; UpdateOverlays();
-    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind))&&ok;
+    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind))&&ok;
     const auto originalSurface=app.frame.cars[app.frame.player].surface;
     app.frame.cars[app.frame.player].surface=2; UpdateOverlays(); ok=IsWindowVisible(First(3).window) && ok;
     ok=Export(First(3).window,L"build\\qa\\pit-approach.bmp") && ok;
@@ -1953,13 +2076,13 @@ int RunDiagnostics() {
     app.frame.cars[app.frame.player].surface=originalSurface;
     app.frame.pit=true; UpdateOverlays(); ok=IsWindowVisible(First(3).window)&&ok;
     app.frame.onTrack=false; UpdateOverlays();
-    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind))&&ok;
+    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind))&&ok;
     app.frame.camera=4; app.frame.replay=true; UpdateOverlays();
-    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind))&&ok;
+    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind))&&ok;
     ok=ReferenceCar(app.frame)==4 && !Rows(First(0)).empty() && ok;
     ok=Export(First(0).window,L"build\\qa\\relative-replay.bmp")&&ok;
     app.frame.replay=false; UpdateOverlays();
-    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind))&&ok;
+    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind))&&ok;
     app.frame.connected=false; UpdateOverlays();
     for(auto& o:app.overlays) ok=!IsWindowVisible(o.window)&&ok;
     app.preview=true; app.hidden=true; UpdateOverlays();
@@ -1973,7 +2096,7 @@ int RunDiagnostics() {
     ok=(First(0).place.x==123 && First(0).place.scale==130 && !app.settingsError)&&ok;
     report<<"Visibility in car, spotting, replay, pause, disconnect, pit lane, hide and saved placement: "<<(ok?"PASS":"FAIL")<<"\n"; allOk=ok && allOk; ok=true;
     {
-        // Side Warning: a bar at each edge of the monitor, the right one mirrored; each shows while the spotter has a
+        // Side by Side: a bar at each edge of the monitor, the right one mirrored; each shows while the spotter has a
         // car on its side, with a block where that car is.
         auto& side=First(SideWarningKind); const auto savedPlace=side.place; const auto savedFrame=app.frame; const auto savedSession=app.session; const bool savedHidden=app.hidden;
         app.preview=true; app.hidden=false; side.place.enabled=true; Fit(side); UpdateOverlays();
@@ -2019,7 +2142,7 @@ int RunDiagnostics() {
         app.frame.spotter=2; app.frame.replay=true; app.now+=1000; UpdateOverlays();
         sideOk=!IsWindowVisible(side.window) && sideOk;
         app.frame=savedFrame; app.session=savedSession; side.place=savedPlace; app.hidden=savedHidden; app.preview=true; Fit(side); UpdateOverlays();
-        report<<"Side Warning: mirrored bars, distance apart, dragging, each for its side, car position and hold: "<<(sideOk?"PASS":"FAIL")<<"\n"; allOk=sideOk && allOk;
+        report<<"Side by Side: mirrored bars, distance apart, dragging, each for its side, car position and hold: "<<(sideOk?"PASS":"FAIL")<<"\n"; allOk=sideOk && allOk;
     }
     {
         // Radar: the preview's cars around yours, with a panel and transparent; live it shows with a car in range,
@@ -2081,6 +2204,64 @@ int RunDiagnostics() {
         app.frame.replay=true; app.now+=1000; UpdateOverlays(); trafficOk=!IsWindowVisible(traffic.window) && trafficOk;
         app.frame=savedFrame; app.session=savedSession; traffic.place=savedPlace; traffic.traffic=savedTraffic; app.hidden=savedHidden; app.preview=true; Fit(traffic); UpdateOverlays();
         report<<"Traffic: faster cars behind with their gap, boxes and bar, transparent, gap and count settings, visibility: "<<(trafficOk?"PASS":"FAIL")<<"\n"; allOk=trafficOk && allOk;
+    }
+    {
+        auto& o=First(IndicatorsKind);
+        const auto place=o.place; const auto settings=o.indicators; const auto frame=app.frame;
+        const bool hidden=app.hidden;
+        app.hidden=false; app.preview=true; o.place.enabled=true; o.place.opacity=100; o.indicators={};
+        Fit(o); UpdateOverlays();
+        auto alpha=[&](int x,int y) { return o.pixels?int(o.pixels[(o.height*y/4)*o.width+o.width*x/4]>>24):-1; };
+        bool lampsOk=IsWindowVisible(o.window) && o.layeredAlpha && alpha(1,2)==255 && alpha(3,2)==255 && !alpha(0,0);
+        lampsOk=Export(o.window,L"build\\qa\\indicators.bmp",true) && lampsOk;
+        OpenOverlay(o);
+        const HWND list=FindWindowExW(ui.host.Content(),nullptr,L"LaunchMateRowList",nullptr);
+        auto* rows=list?reinterpret_cast<RowList*>(GetWindowLongPtrW(list,GWLP_USERDATA)):nullptr;
+        if(rows) {
+            auto row=[&](const wchar_t* title) {
+                for(int n=0;n<static_cast<int>(rows->Rows().size());++n) if(rows->Rows()[n].title==title) return n;
+                return -1;
+            };
+            const int sensitivity=row(L"Wheelspin sensitivity");
+            lampsOk=lampsOk && sensitivity>=0 && o.indicators.SpinThreshold()==6 && row(L"Wheelspin threshold")==-1;
+            rows->PressChoice(sensitivity,SpinCustom);
+            const int slider=row(L"Wheelspin threshold");
+            rows->SlideTo(slider,20); lampsOk=lampsOk && o.indicators.SpinThreshold()==15;
+            rows->SlideTo(slider,1); lampsOk=lampsOk && o.indicators.SpinThreshold()==2;
+            rows->SlideTo(slider,8);
+            rows->ScrollIntoView(row(L"Hold time"));
+            // Opening an overlay while in the tray must still reserve room for its list.
+            RECT pane{},host{};
+            lampsOk=GetWindowRect(ui.pane,&pane) && GetWindowRect(ui.host.Handle(),&host) && pane.right<=host.left && lampsOk;
+            // The close-to-tray test hides the main window. PrintWindow needs it visible.
+            const bool wasVisible=IsWindowVisible(app.main);
+            if(!wasVisible) ShowWindow(app.main,SW_SHOWNOACTIVATE);
+            lampsOk=Export(app.main,L"build\\qa\\wheelspin-settings.bmp") && lampsOk;
+            if(!wasVisible) ShowWindow(app.main,SW_HIDE);
+            rows->PressChoice(sensitivity,SpinLow); lampsOk=lampsOk && o.indicators.SpinThreshold()==10 && row(L"Wheelspin threshold")==-1;
+            rows->PressChoice(sensitivity,SpinHigh); lampsOk=lampsOk && o.indicators.SpinThreshold()==3;
+            rows->PressChoice(sensitivity,SpinCustom); lampsOk=lampsOk && o.indicators.SpinThreshold()==8;
+        } else lampsOk=false;
+        ShowPage(Page::Overlays);
+        app.preview=false; app.frame.connected=app.frame.onTrack=true; app.frame.replay=false;
+        auto& signals=app.frame.indicators;
+        signals.abs={true,false,0}; signals.slip.fill({true,false,0});
+        UpdateOverlays(); lampsOk=!IsWindowVisible(o.window) && lampsOk;
+        signals.abs={true,true,app.now}; UpdateOverlays(false);
+        lampsOk=IsWindowVisible(o.window) && alpha(1,2)==255 && !alpha(3,2) && lampsOk;
+        o.indicators.always=true; UpdateOverlays();
+        lampsOk=alpha(1,2)==255 && alpha(3,2)==38 && Export(o.window,L"build\\qa\\indicators-dim.bmp",true) && lampsOk;
+        signals.abs={true,false,0}; signals.slip[8-MinSpinPct]={true,true,app.now}; UpdateOverlays(false);
+        lampsOk=alpha(1,2)==38 && alpha(3,2)==255 && lampsOk;
+        o.indicators.vertical=true; o.indicators.holdMs=225; o.indicators.slipColor=3;
+        Save(); o.indicators={}; Load(); Fit(o); UpdateOverlays();
+        lampsOk=o.indicators.SpinThreshold()==8 && o.indicators.vertical && o.indicators.always && o.indicators.holdMs==225 && o.indicators.slipColor==3 &&
+            alpha(2,1)==38 && alpha(2,3)==255 && Export(o.window,L"build\\qa\\indicators-vertical.bmp",true) && lampsOk;
+        o.indicators.abs=false; o.indicators.background=true; Fit(o); UpdateOverlays();
+        lampsOk=alpha(0,0)==255 && alpha(2,2)==255 && OverlayWidth(o)==LampWidth+2*LampGap && lampsOk;
+        app.frame.replay=true; UpdateOverlays(); lampsOk=!IsWindowVisible(o.window) && lampsOk;
+        app.frame=frame; o.place=place; o.indicators=settings; app.hidden=hidden; app.preview=true; Fit(o); UpdateOverlays();
+        report<<"Driving Indicators: live ABS and SLIP, steady positions, opacity, orientation, background and settings: "<<(lampsOk?"PASS":"FAIL")<<"\n"; allOk=lampsOk && allOk;
     }
     {
         // Adjustments: a sample in its own window; live, the dial you change for its time, with the value before the
@@ -2199,10 +2380,13 @@ int RunDiagnostics() {
         auto& standings=First(StandingsKind); auto& relative=First(RelativeKind);
         const auto savedStandings=standings.table, savedRelative=relative.table;
         MoveToPlace(standings.table.columnOrder,BrandColumn,PositionColumn); standings.table.brandName=false; standings.table.driverColumns[0]=true; standings.table.nameFormat=2;
+        standings.table.sectorGap=2; standings.table.topSpeedSession=true; standings.table.teamStatus=true;
+        relative.table.sectorGap=0; relative.table.topSpeedSession=false; relative.table.teamStatus=false;
         relative.table.best=true; CopyColumns(standings,relative);
         std::vector<int> shared; for(int id:standings.table.columnOrder) if(std::find(savedRelative.columnOrder.begin(),savedRelative.columnOrder.end(),id)!=savedRelative.columnOrder.end()) shared.push_back(id);
         bool copyOk=relative.table.columnOrder==shared && relative.table.columnOrder.front()==BrandColumn && !relative.table.brandName && relative.table.driverColumns[0] && relative.table.nameFormat==2 && relative.table.best;
-        Save(); Load(); copyOk=First(RelativeKind).table.columnOrder.front()==BrandColumn && copyOk;
+        Save(); Load(); copyOk=First(RelativeKind).table.columnOrder.front()==BrandColumn && relative.table.sectorGap==2
+            && relative.table.topSpeedSession && relative.table.teamStatus && copyOk;
         First(StandingsKind).table=savedStandings; First(RelativeKind).table=savedRelative; SettingChanged();
         // Between two of a kind its own switches go too: Best, Last and Position between Relatives, Laps and Gained
         // between Standings; rows and gap decimals stay.
@@ -2240,7 +2424,7 @@ int RunDiagnostics() {
         overlay.place=original; Fit(overlay); Save();
     }
     ok=cornersOk && ok;
-    report<<"Fixed corner: all four corners on every overlay, resize/shrink, no jump on selection and persisted anchors: "<<(cornersOk?"PASS":"FAIL")<<"\n"; allOk=(cornersOk) && allOk;
+    report<<"Anchor corner: all four corners on every overlay, resize/shrink, no jump on selection and persisted anchors: "<<(cornersOk?"PASS":"FAIL")<<"\n"; allOk=(cornersOk) && allOk;
     {
         // Deleting the original or last profile must survive a reload, without
         // deleting global settings or bringing old plain overlay sections back.

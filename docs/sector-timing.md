@@ -8,7 +8,7 @@ RaceMate estimates split times from observed telemetry. These are local interpol
 
 ![Lime Rock map coloured by sector: green personal best, purple class best, yellow slower](images/track-map-sectors.png)
 
-Enable **Track Map → Settings → Sectors and mini-sectors → Show sectors**. Only then do the sector options appear. **Sector detail** (per map) selects SDK sectors or **3 mini-sectors per sector**; the latter divides each official sector into three equal lap-distance intervals, not equal-time intervals or official mini-splits. Circle and Line support the same display.
+Enable **Overlays → Track Map → Sectors and mini-sectors → Show sectors** to reveal **Sector detail** and the **Sector colours** key. Select **Sectors** for iRacing's splits or **Mini-sectors** to divide each official sector into three equal distances along the lap. Circle and Line support the same display.
 
 The full width of the active circuit is coloured for your car, or the camera car while spectating live. **Split marks** (optional) are dark lines in the frame colour; official boundaries are thicker than mini boundaries. **Sector labels** (optional) S1, S2, S3 sit beside the middle of each sector, without background boxes: RaceMate tries spots along the sector, outside the circuit first, and takes the first one that touches no road (other parts of the circuit included) and no other label; with no free spot near a sector, that label is left out rather than drawn on the road. Label size and contrast follow the map's corner-label settings. Maps with more than 12 official sectors omit further sector labels to avoid clutter; all segments still receive colours and boundary marks.
 
@@ -29,7 +29,15 @@ The official SVG projection retains its existing accuracy limits: lap-distance f
 
 ![Standings with one column per sector](images/standings-sectors.png)
 
-In each overlay's **Settings → Columns**, enable **Sector times**. Expand it for **Sector detail**: **SDK sectors** (S1, S2, S3 …) or **3 mini-sectors per sector** (S1.1, S1.2, S1.3, S2.1 …). Each sector gets its own column with its own heading; the group is dragged among the other columns as one. Times are in seconds with the green/purple/yellow status; absent data is **—**.
+In each overlay's **Columns** section, enable **Sector times**. Expand it and choose **iRacing Sectors** (S1, S2, S3 …) or **3 mini-sectors per sector** (S1.1, S1.2, S1.3, S2.1 …) under **Sector detail**. Drag the columns as a group. Use **Show** to choose a comparison.
+
+| Show | Reading a split |
+| --- | --- |
+| Times | Seconds with the personal best, class best and slower colours described above. |
+| Gap to the class best | A slower split shows the time lost in red. A valid class record shows its time in purple. A split that cannot count as a record stays yellow if it matches or beats the record. |
+| Gap to you | Your row shows times. Green means the other car was slower, red means it was faster. While spectating, the car you watch is the reference. |
+
+If the comparison time is missing, a completed split still shows its time. A missing split shows **—**. For comparisons across your own laps, use [Lap Times](overlays.md#lap-times). There, **Lap reference** selects the reference and **Sectors** can show times, gaps or both.
 
 Times follow the lap, as on Formula 1 and DTM timing screens:
 
@@ -43,7 +51,7 @@ Pit stops do not hide times: the in-lap's last sector and the out-lap's first se
 
 ![Race Control standings with sector columns on their pace colours](images/race-control-sectors.png)
 
-Switch on **Race Control settings → Standings columns → Sector times**; expand it for **Sector detail**: SDK sectors or mini-sectors. The standings get one column per sector (S1, S2 …) with the same lap rule and pace colours as Relative and Standings: a completed time sits on its colour, a sector not yet completed this lap is a grey dash. Each column sorts by its own header; cars without a time in it go last.
+Enable **Race Control → Standings columns → Sector times** and expand the row. Under **Sector detail**, choose **iRacing Sectors** or **3 mini-sectors per sector**. The standings get one column per sector (S1, S2 …) with the same lap rule and pace colours as Relative and Standings: a completed time sits on its colour, a sector not yet completed this lap is a grey dash. Each column sorts by its own header; cars without a time in it go last.
 
 Turning **Sector times** off hides the columns. There is no reference-delta column or comparison lap basis.
 

@@ -10,6 +10,8 @@ RaceMate is a native Windows application. The production program combines a tele
 flowchart TD
     IR[iRacing shared memory] --> T[Telemetry reader]
     T --> S[Session metadata and frame]
+    T --> I[ABS and SLIP pulse tracking]
+    I --> S
     S --> C[Core tables and histories]
     S --> P[Race and fuel prediction]
     S --> H[Pit loss and service model]
@@ -21,18 +23,22 @@ flowchart TD
     M --> RC
     M --> O[Per-overlay draw commands]
     O --> G[Native GDI rendering]
+    G --> OBS[Optional Spout2 output]
     CDN[Official iRacing SVG assets] --> W[Background map loader]
     W --> CACHE[Local asset cache and prepared geometry]
     CACHE --> O
 ```
 
-The shared-memory mapping is opened for read access. Race Control separately uses iRacing's supported Windows broadcast-message mechanism for requested camera/replay actions. Reading telemetry does not modify the shared-memory buffers.
+RaceMate opens shared memory for reading. Race Control uses iRacing's Windows broadcast messages for requested camera and replay actions. The [refuel shortcut](fuel-and-pit-strategy.md#refuel-shortcut) uses a pit command to set the requested fuel quantity.
 
 ## Source map
 
 | File or directory | Responsibility |
 | --- | --- |
 | [`src/Core.h`](../src/Core.h), [`src/Core.cpp`](../src/Core.cpp) | Session/frame types, metadata parsing, table selection, histories, fuel model and shared helpers |
+| [`src/SectorTiming.cpp`](../src/SectorTiming.cpp), [`src/SectorUi.inc`](../src/SectorUi.inc), [`src/TrackMapSectors.inc`](../src/TrackMapSectors.inc) | Observed splits, sector comparisons and map colouring |
+| [`src/OverlayFonts.inc`](../src/OverlayFonts.inc), [`src/FontPicker.inc`](../src/FontPicker.inc) | Bundled font loading, installed families, width measurements, previews and fallback |
+| [`src/SpoutOutput.cpp`](../src/SpoutOutput.cpp), [`src/SpoutPixels.cpp`](../src/SpoutPixels.cpp) | Per-overlay Spout2 senders and pixel conversion for OBS |
 | [`src/Telemetry.h`](../src/Telemetry.h), [`src/Telemetry.cpp`](../src/Telemetry.cpp) | Shared-memory protocol, connection, variable lookup, stable frame copy and session parsing |
 | [`src/Prediction.cpp`](../src/Prediction.cpp) | Race finish projection and opponent fuel status |
 | [`src/PitStop.cpp`](../src/PitStop.cpp) | Learned pit loss, refuel rate, planned service and rejoin predictions |
@@ -59,6 +65,8 @@ The `.inc` files are included into the application translation unit, often withi
 
 Session YAML is parsed only when its update marker or relevant session identity changes. Live telemetry and session results are combined for lap data, which lets standings display known laps from before RaceMate joined.
 
+`IndicatorTracker` processes the player's ABS signal, motion and RPM before the UI receives a frame. It learns one RPM-to-speed ratio per gear. The 14 whole-percent thresholds from 2% to 15% have independent timers, so two overlays can use different sensitivities without duplicating the gear model. A rise must persist for 30 ms. Once active, the RPM signal clears at 60% of the trigger threshold to reduce flicker. Lateral slide detection is shared. Each overlay applies its own hold time to the last active timestamp.
+
 The application tick updates shared histories and invalidates/caches derived results. Optional calculations, such as opponent fuel and rating changes, are requested when a displayed field needs them. This avoids recomputing the same field model for multiple overlays and Race Control.
 
 Model histories distinguish driving, live spectating and historical replay. Fuel consumption and opponent stint evidence do not learn from replay movement. Weather collection pauses for historical footage. Incident points arriving through live session info remain associated with live session time.
@@ -67,7 +75,7 @@ Model histories distinguish driving, live spectating and historical replay. Fuel
 
 `TelemetryPump` reads iRacing on a thread of its own. It waits for iRacing's data-valid event (`Local\IRSDKDataValidEvent`), so it reads each of iRacing's 60 frames a second as it appears, copies it and posts a message to the main window; the main thread takes the newest frame, never a queue, and runs the analyses on it. Session YAML is parsed on that thread too. A window timer would only fire in steps of about 15.6 ms: a 50 ms timer gave 16 ticks a second, not 20.
 
-Each overlay has its own rate and refreshes on whole iRacing frames, every `60 / rate` frames, so a 15 Hz overlay is drawn every 66.7 ms exactly. In the preview, a window timer at the fastest overlay rate sets the pace instead. Without iRacing, the thread looks for it about once a second; when frames pause, a 250 ms timer keeps the window current.
+Rate-limited overlays target a refresh every `60 / rate` telemetry frames. At 15 Hz that is normally every fourth frame. Driving Indicators redraws when a lamp changes state or a pulse expires. Preview uses a window timer. Without iRacing, the thread looks for it about once a second. When frames pause, a 250 ms timer keeps the window current.
 
 Overlay content becomes a list of draw commands. RaceMate compares scenes, retains buffers and repaints changed areas. Windows handles normal click-through overlay windows without activation; Move mode changes hit testing so the user can drag them. Separate borders identify content selection and movement.
 
@@ -79,7 +87,11 @@ Normal startup requests idle process priority and execution-speed power throttli
 
 The normal configuration is `%LOCALAPPDATA%\RaceMate\settings.ini`. Saving updates changed keys and persists placement, layout order, content choices, global preferences and learned/manual pit timing data.
 
+`DefaultOverlayFont` in `General` stores a family name. Each instance's `Font` stores a family or `Default` to inherit it. Driving Indicators saves `WheelspinSensitivity` (Low, Normal, High or Custom as 0–3) separately from `CustomWheelspinPct`. A missing or invalid mode selects Normal. The custom value is clamped to 2–15%.
+
 The original layout uses the original plain section names. Additional layouts use prefixes such as `Layout 3:`, and extra instances use numbered names such as `Weather 2`. Keeping the original layout compatible allows earlier settings to migrate without a separate import wizard.
+
+Side by Side keeps the `Side Warning` settings section in local and exported layouts. On first load, an unnamed instance with OBS enabled or remembered as an output keeps its previous sender name. The per-instance `LegacySpoutName` flag preserves that choice. Explicit overlay names always take precedence.
 
 Every layout whose condition matches the current situation runs at the same time; there is no first-match priority. With none matching, no overlays show. Choosing a layout in the editor only selects what is edited and never overrides the conditions. GUI diagnostics and benchmarks redirect their configuration to `build/qa/settings.ini`.
 
@@ -88,6 +100,7 @@ Every layout whose condition matches the current situation runs at the same time
 | Location or integration | Used for |
 | --- | --- |
 | `%LOCALAPPDATA%\RaceMate\settings.ini` | User preferences, layouts, placements and pit timing values |
+| `%LOCALAPPDATA%\RaceMate\pace\v1` | Stored clean lap profiles for Relative gap estimates |
 | `%LOCALAPPDATA%\RaceMate\trackmaps\v1\<TrackID>` | Official downloaded map layers and cache metadata |
 | `%LOCALAPPDATA%\RaceMate\profile.txt` | Latest profiling interval when `--profile` is enabled |
 | Temporary `RaceMate-updates/<process-id>` directory | Downloaded update and helper files |

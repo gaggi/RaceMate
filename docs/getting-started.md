@@ -21,7 +21,7 @@ You can configure and preview RaceMate without an active iRacing session. Circle
 3. Place the executable in a folder you can write to, such as a dedicated RaceMate folder under your user account. Extract the ZIP first if you chose it.
 4. Launch RaceMate. There is no installer wizard.
 
-Release assets use names such as `RaceMate-v0.3.0-windows-x64.exe`. Locally built packages omit the `v`, for example `dist/x64/RaceMate-0.3.0-windows-x64.exe`.
+For example, the x64 release filename for version 0.5.2 is `RaceMate-v0.5.2-windows-x64.exe`. Local packages omit the `v`, as in `dist/x64/RaceMate-0.5.2-windows-x64.exe`.
 
 Keep the executable in a stable location if you enable **Start with Windows**. In-app updates need permission to replace that file; a user-writable folder avoids a manual replacement step.
 
@@ -34,12 +34,14 @@ Keep the executable in a stable location if you enable **Start with Windows**. I
 1. Click the layout you want to arrange in the list, then **Preview** on its page. Its yellow **Preview** badge identifies sample data; each layout can be previewed independently.
 2. Enable the overlay types you want to use. **Track Map** is disabled by default.
 3. Click **Move** in the status bar at the top. Drag the overlays into position; a dashed yellow border identifies Move mode.
-4. Click an overlay in the list. **Shows on** near the top sends it to your screen, to OBS or both; its columns, modules, header and footer follow. A red border identifies the overlay whose page is open. OBS needs the [OBS Spout2 plugin](https://github.com/Off-World-Live/obs-spout2-plugin) to receive it; see [OBS output](overlays.md#obs-output-spout2).
-5. Under **Window**, right below it, adjust **Size**, **Opacity**, **Fixed corner** and **Refresh rate**.
+4. Click an overlay in the list. **Output** near the top sends it to your screen, to OBS or both; its columns, modules, header and footer follow. A red border identifies the overlay whose page is open. OBS needs the [OBS Spout2 plugin](https://github.com/Off-World-Live/obs-spout2-plugin) to receive it; see [OBS output](overlays.md#obs-output-spout2).
+5. Under **Window**, adjust **Size**, **Opacity**, **Anchor corner** and, where available, **Font** and **Refresh rate**. To set one typeface for all layouts, use [Default overlay font](layouts-and-settings.md#overlay-fonts).
 6. Click **Move** again when placement is complete.
 7. Click **Stop preview** on the layout's page when finished. Live telemetry continues during previews, and live data takes priority when the layout's condition matches.
 
-Outside Move mode, the overlays pass mouse clicks through and do not take focus. You do not need to save: changes are persisted immediately.
+Outside Move mode, the overlays pass mouse clicks through and do not take focus. Changes are saved automatically.
+
+For an ABS or wheelspin warning, enable [Driving Indicators](overlays.md#driving-indicators) in your driving layout. Preview shows sample lamps so you can position them. During a drive the lamps appear only when triggered unless you choose **Always visible**.
 
 Map previews use sample car locations. When official map geometry is unavailable, the preview uses a circle and requires no asset download.
 
@@ -60,7 +62,7 @@ Global shortcuts move and hide the overlays, open the settings, step through Rac
 
 ## Closing, minimizing and quitting
 
-Closing the main window normally keeps RaceMate running in the Windows notification area. Open it again from the tray icon or the settings shortcut. The tray menu also offers Preview, Move mode, visibility, Race Control and layout selection.
+Closing the main window normally keeps RaceMate running in the Windows notification area. Open it again from the tray icon or the settings shortcut. Right-click the tray icon to move or hide overlays, pause OBS output, open Race Control or choose a layout when several exist. Start **Preview** on the layout's page.
 
 Choose **Exit** in the tray menu to quit completely. If Windows could not create a tray icon, closing the main window exits instead, and minimizing remains accessible.
 

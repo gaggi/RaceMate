@@ -15,6 +15,7 @@ void Telemetry::Close() {
     if (mapping_) CloseHandle(mapping_);
     view_ = nullptr; mapping_ = nullptr; size_ = 0;
     tick_ = sessionUpdate_ = sessionNumber_ = -1; resolved_ = false; data_.clear();
+    indicators_={};
 }
 bool Telemetry::Range(int offset, size_t length) const {
     return offset >= 0 && static_cast<size_t>(offset) <= size_ && length <= size_ - offset;
@@ -45,7 +46,8 @@ constexpr const char* VarNames[] = {
     "PlayerCarTeamIncidentCount",
     // iRacing's own spelling: "Lastl".
     "LapDeltaToBestLap","LapDeltaToOptimalLap","LapDeltaToSessionBestLap","LapDeltaToSessionOptimalLap","LapDeltaToSessionLastlLap",
-    "LapDeltaToBestLap_OK","LapDeltaToOptimalLap_OK","LapDeltaToSessionBestLap_OK","LapDeltaToSessionOptimalLap_OK","LapDeltaToSessionLastlLap_OK"};
+    "LapDeltaToBestLap_OK","LapDeltaToOptimalLap_OK","LapDeltaToSessionBestLap_OK","LapDeltaToSessionOptimalLap_OK","LapDeltaToSessionLastlLap_OK",
+    "BrakeABSactive","Throttle","RPM","Clutch","Gear","VelocityX","VelocityY","YawRate"};
 static_assert(std::size(VarNames) == Telemetry::VarCount);
 }
 bool Telemetry::BuildVariables(const MemoryHeader& h) {
@@ -177,10 +179,17 @@ bool Telemetry::Read(Frame& f, Session& s) {
         player.towingKnown=Has(PlayerCarIsTowing) || Has(PlayerCarTowTime);
         player.towing=Has(PlayerCarIsTowing)?Value(PlayerCarIsTowing,0)!=0:Value(PlayerCarTowTime,0)>0;
     }
+    DrivingInputs inputs;
     if(next.onTrack && !next.replay && next.player>=0 && next.player<MaxCars) {
         auto& player=next.cars[next.player]; player.speed=Value(Speed,-1);
         player.surface=static_cast<int>(Value(PlayerTrackSurface,player.surface));
+        inputs.absActive=Value(BrakeABSactive,-1);
+        inputs.throttle=Value(Throttle,-1); inputs.rpm=Value(RPM,-1);
+        inputs.gear=static_cast<int>(Value(Gear,-2)); inputs.clutch=Value(Clutch,-1);
+        inputs.forward=Value(VelocityX,inputs.forward); inputs.lateral=Value(VelocityY,inputs.lateral);
+        inputs.yawRate=Value(YawRate,inputs.yawRate);
     }
+    next.indicators=indicators_.Update(s,next,inputs,GetTickCount64());
     f=next; return true;
 }
 

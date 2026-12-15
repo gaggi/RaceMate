@@ -550,7 +550,11 @@ void LapTimesTests() {
 void LapTimesSectorTests() {
     auto s=Race(); s.type="Practice"; s.sectors={{1,0},{2,.4},{3,.7}};
     auto f=RacingFrame(); LapTimes times; f.flags=0; f.lastLap=-1; f.pit=false; f.inStall=false; f.lapPct=.9;
-    ClassBests classBests; classBests.lap=99; classBests.sectors={39.5,29,31};
+    struct References final : ClassBests {
+        mutable int laps=0, splits=0;
+        double Lap() const override { ++laps; return 99; }
+        double Sector(int index) const override { ++splits; return std::array{39.5,29.,31.}.at(index); }
+    } classBests;
     // A lap of three sectors of the given seconds; iRacing's best-lap delta changes by the given seconds in each.
     // iRacing reports the previous lap's time a few frames into this one.
     auto lap=[&](std::array<double,3> seconds,std::array<double,3> deltas,double previous) {
@@ -569,6 +573,7 @@ void LapTimesSectorTests() {
     lap({39,30,30.5},{.05,0,.1},100.0);
     for(int i=0;i<70;++i) { f.time+=.05; f.lapPct+=.0005; if(i==2) f.lastLap=99.5; times.Update(s,f,&classBests); }
     const auto sum=times.Summary();
+    Require(classBests.laps==3 && classBests.splits==7,"class references only at the line and the two intermediate splits, including the joined lap's line");
     Require(sum.laps.size()>=2,"the laps with sectors are listed");
     const auto& a=sum.laps[sum.laps.size()-2]; const auto& b=sum.laps.back();
     Require(a.sectors.size()==3 && std::abs(a.sectors[0]-40)<.06 && std::abs(a.sectors[1]-30)<.06 && std::abs(a.sectors[2]-30)<.06,"each sector timed from split to split");
@@ -580,6 +585,44 @@ void LapTimesSectorTests() {
     Require(std::abs(b.gap[ReferenceOwnBest]+.5)<1e-6 && std::abs(b.sectorGaps[ReferenceOwnBest][0]+1)<.06 && std::abs(b.sectorGaps[ReferenceOwnBest][2]-.5)<.06,"against your best lap and sectors before it");
     Require(std::abs(sum.bestSectors[0]-39)<.06 && std::abs(sum.bestSectors[2]-30)<.06,"your best of each sector");
     Require(!std::isfinite(a.sectorGaps[ReferenceOptimalLap][0]),"a reference iRacing marks invalid stays unknown");
+}
+void LapTimesStartAndRewindTests() {
+    auto s=Race(); s.sectors={{1,0},{2,.5}};
+    auto f=RacingFrame(); f.lapCompleted=0; f.lapPct=0; f.lastLap=-1;
+    LapTimes times;
+    f.onTrack=false; f.state=2; times.Update(s,f);
+    f.onTrack=true; f.state=3; ++f.time; times.Update(s,f);
+    f.state=4; ++f.time; times.Update(s,f);
+    auto drive=[&](double duration,bool finalize=true) {
+        const double start=f.time;
+        for(int i=1;i<=20;++i) {
+            f.time=start+duration*i/20; f.lapPct=i%20/20.;
+            if(i==20) ++f.lapCompleted;
+            times.Update(s,f);
+        }
+        if(finalize) { f.lastLap=duration; f.time+=.01; times.Update(s,f); }
+    };
+    auto rewind=[&](int lap) {
+        f.lapCompleted=lap; f.time-=20; f.lapPct=.8; times.Update(s,f);
+    };
+    drive(110);
+    const auto& sum=times.Summary();
+    Require(sum.stintLaps==1 && sum.best==110 && !sum.laps.back().interrupted,"waiting before the grid does not interrupt the first race lap");
+    drive(100); drive(90); rewind(2);
+    Require(sum.laps.size()==2 && sum.stintLaps==2 && sum.best==100 && sum.stintAverage==105,"rewinding a counted record restores the stint and best");
+    Near(sum.bestSectors[0],50.01,"rewinding restores personal sector records");
+    drive(80);
+    Require(sum.laps.back().interrupted && sum.stintLaps==2,"an actual reset still interrupts the lap");
+    for(int i=0;i<12;++i) drive(110+i);
+    drive(75,false); rewind(15);
+    Require(sum.stintLaps==14 && sum.best==100 && sum.laps.back().lap==15,"rewind discards pending lap and keeps the stint beyond ten display rows");
+    f.pit=true; ++f.time; times.Update(s,f); drive(140);
+    f.pit=false; ++f.time; times.Update(s,f); drive(135); drive(95);
+    Require(sum.stintLaps==1 && sum.best==95,"a later stint counts afresh");
+    rewind(15);
+    Require(sum.stintLaps==14 && sum.best==100,"rewind across a pit stop restores the earlier stint");
+    rewind(1);
+    Require(sum.stintLaps==1 && sum.stintAverage==110 && sum.best==110,"a deep rewind retains only earlier records");
 }
 // Interruptions lose no lap: an active reset running the clock back, a tow, a replay. The lap is listed with iRacing's
 // time, or without one, marked and not counted; the laps before it stay. Laps rewound leave the list.
@@ -637,4 +680,4 @@ void SdkScaleTests() {
     RacePredictor predictor; const auto p=predictor.Predict(s,f);
     Near(p.finish.ownFinishIn,50,"SDK estimate divided by its class reference lap");
 }
-void PredictionTests() { SdkScaleTests(); TopSpeedTests(); LapTimesTests(); LapTimesInterruptionTests(); LapTimesSectorTests(); PitWindowTests(); TimedTests(); LeaderChangeTests(); CrossingInvariantTests(); LimitAndStateTests(); HistoryTests(); MulticlassEnduranceTests(); FuelForecastTests(); OpponentFuelTests(); }
+void PredictionTests() { SdkScaleTests(); TopSpeedTests(); LapTimesTests(); LapTimesInterruptionTests(); LapTimesSectorTests(); LapTimesStartAndRewindTests(); PitWindowTests(); TimedTests(); LeaderChangeTests(); CrossingInvariantTests(); LimitAndStateTests(); HistoryTests(); MulticlassEnduranceTests(); FuelForecastTests(); OpponentFuelTests(); }

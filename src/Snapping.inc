@@ -1,5 +1,5 @@
 // Snapping while an overlay is dragged: its edges and centre lines go to those of the other overlays and of the
-// monitor within reach, else its fixed corner goes to a grid from the monitor's corner. Alt held places freely.
+// monitor within reach, else its anchor corner goes to a grid from the monitor's corner. Alt held places freely.
 // Guide lines show what it snapped to. Nothing here runs unless an overlay is being dragged.
 constexpr int SnapReach=8; // In DIPs.
 constexpr COLORREF GuideInk=RGB(255,64,200); // Magenta, as smart guides usually are; distinct from the yellow and red rings.
@@ -34,7 +34,7 @@ void ShowGuide(int index,const SnapLine* line,const RECT& at,int thick) {
     if(vertical) SetWindowPos(guide,HWND_TOPMOST,line->at-thick/2,from,thick,to-from,SWP_NOACTIVATE|SWP_SHOWWINDOW);
     else SetWindowPos(guide,HWND_TOPMOST,from,line->at-thick/2,to-from,thick,SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
-// Moves a dragged overlay's proposed place onto the nearest line or the grid. The Side Warning keeps its place
+// Moves a dragged overlay's proposed place onto the nearest line or the grid. The Side by Side keeps its place
 // across, so only its height snaps.
 void SnapDrag(const Overlay& o,WINDOWPOS& p) {
     if(GetKeyState(VK_MENU)<0 || (!app.snapToGrid && !app.snapToOverlays)) { HideGuides(); return; }

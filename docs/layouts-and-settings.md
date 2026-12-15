@@ -4,26 +4,39 @@
 
 ## Position and appearance
 
-Open **Overlays** and click **Settings** on an overlay's row, or double-click the row. The row's switch puts the overlay on your screen; a blue pill says when it also goes to OBS (**OBS** or **Screen + OBS**). The row's second line lists only what differs from a new overlay, such as `120 %  ·  grows from Bottom right`.
+Open **Overlays**, select a layout and click an overlay in the list. The page title identifies both, for example **Layout 2 › Relative**. Selecting a layout for editing leaves its [activation rules](#automatic-layouts) in place.
 
-**Overlays** in the sidebar opens the overlay you had open last, or after starting RaceMate the layout's page with no overlay marked, beside the list: every layout at the top, then the open layout's overlays, each with its switch and where it shows. Click a layout to open it and its page, an overlay for its settings; the open one and its layout are marked, and the page's title names both, such as **Layout 2 › Relative**. An overlay's switch is on while it shows anywhere, on the screen or in OBS; switching it off and on again brings back where it showed. **Move**, **Hide** and **Pause OBS** sit in the status bar at the top of the window and act on all overlays. Its page renames it, with **Name** at the top, and removes it at the bottom. **Add layout** and **Add overlay** add one.
+Each switch is on when the overlay goes to your screen, OBS or both. The line under the name shows the destination. Switching an overlay off and on restores its previous destination. **Move**, **Hide** and **Pause OBS** in the status bar act on all overlays.
 
-An overlay's page starts with **Shows on**: **Off**, **Screen**, **OBS** or **Both**. The **Window** section right under it holds its name and placement, then follows what it shows; they belong to that overlay in its own layout.
+Expand **Name** to rename the overlay. Under **Output**, choose **Off**, **Screen**, **OBS** or **Both**. The **Window** section below controls appearance and placement. Each overlay has its own settings within its layout.
 
 | Setting | Available choices | Effect |
 | --- | --- | --- |
 | Rounded corners | On or off | Square corners are the default |
 | Size | Slider, 50–150% in 5% steps | Scales the overlay |
-| Opacity | Slider, 40–100% in 5% steps | Controls the overlay's opacity; **Opacity for the background only** fades only the panel and keeps text, badges and markings fully visible |
-| Fixed corner | The four arrows: top left, top right, bottom left, bottom right | Keeps that corner in place when content changes size |
+| Font | Default, a recommended family or **More fonts…** | Changes the typeface of this overlay, with a sample of the selected font |
+| Opacity | Slider, 40–100% in 5% steps | Enable **Fade background only** to keep text, badges and markings fully visible while adjusting panel opacity. |
+| Anchor corner | The four arrows: top left, top right, bottom left, bottom right | Keeps that corner in place when content changes size |
 | Refresh rate | 1, 2, 5, 10, 15 or 20 Hz, side by side | How often that overlay redraws; lower uses less CPU |
 | OBS alpha | Premultiplied or Straight; only while it goes to OBS | Matches OBS's alpha mode; see [OBS output](overlays.md#obs-output-spout2) |
 
+[Driving Indicators](overlays.md#driving-indicators) updates when a lamp changes state. Its page offers **Inactive opacity**, **Hold time** and, with SLIP enabled, [Wheelspin sensitivity](overlays.md#wheelspin-sensitivity). The refresh rate and background-only opacity controls are hidden for this overlay. Side by Side centres its bars on the monitor and has no **Anchor corner** setting.
+
 A setting with a few short values shows them side by side in its row; click one to choose it. Buttons such as **100 % ▾** show the current value and open a menu of the others.
 
-The fixed corner is useful for standings near the right edge or a panel above the taskbar: adding rows, columns, a header or a footer grows the panel away from that corner. Changing the corner does not itself jump the overlay to a screen corner.
+For Standings near the right edge of your screen, try **Top right** as the anchor corner. Extra columns then extend to the left and new rows extend downwards. Changing the anchor keeps the overlay in its current position.
 
 **Reset positions** returns overlays to their default places on the main monitor.
+
+### Overlay fonts
+
+Open **Settings → Appearance → Default overlay font** to choose a font across layouts. Existing layouts start with Segoe UI. To use a different font for a single overlay, open its **Window → Font** menu. Choose **Default** there to follow the global setting again. The settings window and Race Control keep their own typeface. Side by Side and Stream Cover have no text to configure.
+
+The short list offers Segoe UI, Bahnschrift, Arial, Tahoma, Trebuchet MS, Consolas, Roboto Condensed, Rajdhani and Barlow Condensed. RaceMate includes the last three in the executable. Their notices are under **Settings → Licenses**.
+
+Choose **More fonts…** to search installed fonts. Select a family to preview a driver, a lap time and a gap, then choose **Use font**. Cancel leaves the overlay unchanged. Vertical variants, symbols and fonts without basic letters and timing digits are unsuitable for overlays. Check wider or decorative fonts in your layout preview, especially at small sizes.
+
+An exported layout stores the name of each override. If the family is missing on another PC, RaceMate uses Segoe UI and keeps the original name. Install the family and restart RaceMate to use it again.
 
 ## Automatic layouts
 
@@ -46,7 +59,7 @@ A layout owns its overlays, their names, placement, size, opacity, refresh rates
 | Garage | While the garage screen is open |
 | Always | Alongside every other matching layout |
 
-**Session** is a second condition: **Any session** (the default), **Practice**, **Qualifying** or **Race**. Warmup and test drives count as practice, time trials as qualifying. A layout runs only when both conditions match, for example **In car · Race**. Settings that should differ between qualifying and the race, such as gap decimals, the columns or the Fuel Calculator's layout, belong in a layout for each session; make one with **Add layout → Copy of …** and change what differs.
+Under **Session**, choose **Any** (the default), **Practice**, **Qualifying** or **Race**. Warmup and test drives count as practice, time trials as qualifying. A layout runs only when both conditions match, for example **In car · Race**. For different gap precision, columns or fuel displays in qualifying and the race, use **Add layout → Copy of …** and set a different session for each copy.
 
 ### Matching layouts
 
@@ -61,7 +74,7 @@ A layout owns its overlays, their names, placement, size, opacity, refresh rates
 
 When **no condition matches**, no layout is activated as a fallback. Overlay windows, rendering buffers and OBS channels for inactive layouts are released; their saved configuration remains available for editing.
 
-Opening an overlay's **Settings**, or expanding its inline placement controls, automatically shows that overlay on screen with a red editing frame. If it would otherwise be inactive or hidden, it uses isolated sample data, without activating its layout or publishing those sample images to OBS. Closing the editor removes that temporary preview. Live overlays continue to use the live data. A map preview uses a circle when no official map geometry is available.
+Opening an overlay's page shows it on screen with a red editing frame. If it would otherwise be inactive or hidden, RaceMate uses sample data without activating its layout or publishing the preview to OBS. Closing the editor removes that temporary preview. Live overlays continue to use live data. A map preview uses a circle when no official map geometry is available.
 
 Each layout has its own **Preview** / **Stop preview** on its page. Several layouts can be previewed independently, including layouts whose conditions do not currently match. Sample previews use a yellow **Preview** badge; the green **Active** badge is reserved for matching layouts using real SIM data. Previews remain on screen and never publish sample images to OBS. Live telemetry continues throughout. If a previewed layout becomes live, its live data takes priority; stopping its preview does not hide its live overlays.
 
@@ -81,7 +94,7 @@ The bin button removes an added instance and its settings after confirmation. Fo
 
 ## Headers and footers
 
-Every overlay supports a header and footer with up to **four metrics each**. The first slot is left aligned; the remaining slots are right aligned. Choose **None** for unused slots. All overlays offer the same metric list.
+Relative, Standings, Lap Times, Fuel Calculator, Pit Assist, Weather and Track Map support a header and footer with up to **four metrics each**. They share the same metric list. The first slot is left aligned and the remaining slots are right aligned. Choose **None** for unused slots.
 
 Footers are off by default. Pit Assist also starts without a header. **Settings → Headers on all overlays** switches headers globally; each overlay page also has its own header controls. A transparent Track Map hides its frame, captions, header and footer while retaining their settings.
 
@@ -89,26 +102,28 @@ See the [metric reference](overlays.md#header-and-footer-metrics) for which valu
 
 ## Global settings
 
-![General Settings page with startup, rates and strategy settings](images/settings.png)
+![Settings with the default overlay font, startup options and grid size](images/settings.png)
 
-*This sample configuration shows a +1-lap SAVE allowance. The factory default is +3 laps.*
+*The sample uses the light theme and Segoe UI. Scroll down for strategy, shortcuts, updates and licences.*
 
 | Setting | Behavior |
 | --- | --- |
 | Theme | **System** (as Windows sets its apps), **Light** or **Dark**, for the settings and Race Control windows; the overlays keep their own look. Race Control's column headings stay light |
+| Default overlay font | Choose the [typeface](#overlay-fonts) for any overlay set to **Default** across all layouts |
 | Start with Windows | Adds RaceMate to the current user's Windows Run key; administrator rights are not needed |
 | Start minimized | Starts in the tray when the tray icon is available |
 | Headers on all overlays | Changes header visibility across overlays |
 | Snap to grid while moving | On by default; **Grid size** below it, a slider from 2 to 100 px, default 10 px |
 | Snap to other overlays | On by default; edges and centre lines line up with other overlays and the screen |
-| Consumption to plan with | Avg 10 by default, Avg 5 or Manual with its own slider; drives range, refuel, pit window and targets, see [Fuel and pit strategy](fuel-and-pit-strategy.md) |
+| Fuel use per lap | Avg 10 by default, Avg 5 or Manual with its own slider; drives range, refuel, pit window and targets, see [Fuel and pit strategy](fuel-and-pit-strategy.md) |
 | Reserve at the finish | Litres or laps, with the **Reserve** slider: none by default, also below zero; see [Fuel reserve](fuel-and-pit-strategy.md#fuel-reserve) |
-| Laps opponents can gain by saving | A slider from 0 to 10 laps, default 3; shared opponent SAVE allowance |
+| Extra laps from fuel saving | A slider from 0 to 10 laps, default 3; shared opponent SAVE allowance |
 | Pit lane loss | Learned or manually fixed per track |
 | Service times | Four-tire time and refuel rate per car and rule set |
 | Check for updates on startup | Checks GitHub and reports availability in the interface |
+| Bundled fonts | Under **Licenses**, choose **View licenses** to read the notices for the three included families |
 
-RaceMate reads every frame iRacing publishes, 60 a second, so event recording, pit histories, consumption learning and finish forecasts see every frame. Each overlay is drawn only at its own rate, always on whole iRacing frames: 15 Hz is exactly every fourth frame, 66.7 ms apart. Rates of 1, 2, 5, 10, 15 and 20 Hz all divide 60, so every overlay refreshes at even intervals.
+RaceMate reads telemetry independently of the overlay refresh rates. At 60 telemetry frames per second, a 15 Hz overlay normally updates every fourth frame. Lowering its rate reduces rendering work. If the interface falls behind, it uses the newest available frame. Driving Indicators tracks short pulses separately.
 
 ## Keyboard shortcuts
 

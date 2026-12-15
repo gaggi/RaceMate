@@ -1,6 +1,7 @@
-// UI-thread state; workers capture only a source and cache path. One map is shared by all instances.
+// UI-thread state. Workers own their inputs and publish through cancellable mailboxes.
 struct TrackMapState {
     BackgroundTask<trackmap::Loaded> task;
+    BackgroundTask<trackmap::StartFit> calibration;
     trackmap::Geometry geometry;
     std::string identity;
     std::wstring message=L"Waiting for iRacing";
@@ -12,7 +13,7 @@ std::filesystem::path TrackMapCache() {
     return std::filesystem::path(app.config).parent_path()/L"trackmaps"/L"v1";
 }
 void RetryTrackMap(bool retryLabels=false) {
-    trackMap.task.Cancel(); trackMap.identity.clear();
+    trackMap.task.Cancel(); trackMap.calibration.Cancel(); trackMap.identity.clear();
     if(retryLabels && trackMap.id>=0) { std::error_code error; std::filesystem::remove(TrackMapCache()/std::to_wstring(trackMap.id)/L"turns-attempt.txt",error); }
 }
 void RefreshPage();
@@ -51,16 +52,23 @@ struct StartState {
     std::vector<trackmap::Point> headings; int samples=0, evaluated=0;
 } lapStart;
 constexpr int StartParts=500;
+// The SVG's direction before any measured one replaced it.
+int drawnDirection=0;
 void ForgetStart() {
+    trackMap.calibration.Cancel();
     if(lapStart.layout>=0) for(const wchar_t* section:{L"Start",L"Direction"}) WritePrivateProfileStringW(section,std::to_wstring(lapStart.layout).c_str(),nullptr,MeasuredFile().c_str());
     lapStart.settled=lapStart.directionSettled=false; lapStart.shift=0; lapStart.direction=0;
     lapStart.headings.assign(StartParts,{}); lapStart.samples=lapStart.evaluated=0;
+    if(trackMap.ready) {
+        trackMap.geometry.direction=drawnDirection; trackMap.geometry.shift=0; ++trackMap.revision;
+        trackMap.message=drawnDirection?L"SVG distance projection":L"Direction unresolved; car positions hidden";
+    }
 }
-// The direction the SVG's arrow gave for the loaded layout, before any measured one replaced it.
-int drawnDirection=0;
+void ApplyStart(const trackmap::StartFit& fit);
 void UpdateStart() {
     const int layout=trackMap.ready?trackMap.id:-1;
     if(layout!=lapStart.layout) {
+        trackMap.calibration.Cancel();
         lapStart={}; lapStart.layout=layout; lapStart.headings.assign(StartParts,{});
         if(layout>=0) {
             const auto key=std::to_wstring(layout); const auto file=MeasuredFile();
@@ -78,6 +86,11 @@ void UpdateStart() {
         trackMap.message=L"SVG distance projection";
     }
     if((lapStart.settled && lapStart.directionSettled) || trackMap.preview || trackMap.id!=app.session.trackId) return;
+    std::optional<trackmap::StartFit> measured;
+    if(trackMap.calibration.Poll(measured) && measured) {
+        ApplyStart(*measured);
+        return;
+    }
     // Only your own car driving on track, live: its heading is where it goes.
     const auto& f=app.frame;
     if(!f.onTrack || f.replay || f.player<0 || f.player>=MaxCars || ReferenceCar(f)!=f.player || !std::isfinite(f.yawNorth)) return;
@@ -86,12 +99,16 @@ void UpdateStart() {
     auto& part=lapStart.headings[std::min(StartParts-1,static_cast<int>(c.pct*StartParts))];
     part.x+=std::cos(f.yawNorth); part.y+=std::sin(f.yawNorth);
     // Evaluated once nearly a lap is covered, then after every further 500 samples until it settles.
-    if(++lapStart.samples<lapStart.evaluated+StartParts) return;
+    if(++lapStart.samples<lapStart.evaluated+StartParts || trackMap.calibration.Running()) return;
     lapStart.evaluated=lapStart.samples;
     const auto covered=std::count_if(lapStart.headings.begin(),lapStart.headings.end(),[](const trackmap::Point& p){return p.x!=0 || p.y!=0;});
     if(covered<StartParts*9/10) return;
-    const auto fit=trackmap::FitStart(trackMap.geometry,lapStart.headings,!lapStart.directionSettled);
-    const auto key=std::to_wstring(layout); const auto file=MeasuredFile();
+    trackMap.calibration.Start([route=trackMap.geometry.CalibrationRoute(),headings=lapStart.headings,reverse=!lapStart.directionSettled](const std::atomic_bool& cancelled) {
+        return cancelled.load()?trackmap::StartFit{}:trackmap::FitStart(route,headings,reverse);
+    });
+}
+void ApplyStart(const trackmap::StartFit& fit) {
+    const auto key=std::to_wstring(lapStart.layout); const auto file=MeasuredFile();
     bool changed=false;
     if(fit.directionFound && !lapStart.directionSettled) {
         lapStart.directionSettled=true;
@@ -152,7 +169,7 @@ void UpdateTrackMap() {
     const bool enabled=WindArrowNeedsMap() || std::any_of(app.overlays.begin(),app.overlays.end(),[](const Overlay& o){return o.kind==TrackMapKind && LayoutRunning(o.layout) && (o.place.enabled || o.place.spout) && o.map.layout==MapLayout;});
     if(!enabled || (!app.preview && !app.frame.connected)) {
         if(trackMap.task.Running() || trackMap.ready || !trackMap.identity.empty()) {
-            trackMap.task.Cancel(); trackMap.identity.clear(); trackMap.geometry={}; trackMap.ready=false; ++trackMap.revision;
+            trackMap.task.Cancel(); trackMap.calibration.Cancel(); trackMap.identity.clear(); trackMap.geometry={}; trackMap.ready=false; ++trackMap.revision;
         }
         trackMap.message=L"Waiting for iRacing"; return;
     }
@@ -162,6 +179,7 @@ void UpdateTrackMap() {
     const std::string layout=std::to_string(id)+":"+trackmap::NormalizeName(name)+(app.preview?":preview":"");
     const std::string identity=layout+(labels?":labels":"");
     if(trackMap.identity!=identity) {
+        trackMap.calibration.Cancel();
         const bool sameLayout=trackMap.ready && (trackMap.identity==layout || trackMap.identity==layout+":labels");
         trackMap.task.Cancel();
         if(!sameLayout) { trackMap.geometry={}; trackMap.ready=false; trackMap.cached=false; ++trackMap.revision; }
@@ -178,6 +196,7 @@ void UpdateTrackMap() {
     }
     std::optional<trackmap::Loaded> result;
     if(trackMap.task.Poll(result)) {
+        trackMap.calibration.Cancel();
         ++trackMap.revision;
         if(result && result->map) {
             trackMap.geometry=std::move(result->map.geometry); trackMap.ready=true; trackMap.cached=result->cached; drawnDirection=trackMap.geometry.direction;
@@ -271,7 +290,7 @@ void DrawMapLayer(Gdiplus::Graphics& graphics,const trackmap::Layer& layer,const
     }
 }
 void DrawMapLabels(Gdiplus::Graphics& graphics,const Overlay& o,const MapTransform& transform) {
-    Gdiplus::FontFamily family(L"Segoe UI");
+    const auto& family=MapFontFamily(o);
     Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic()); format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
     Gdiplus::SolidBrush brush(Gdiplus::Color(255,232,237,242));
     Gdiplus::Pen outline(Gdiplus::Color(255,12,15,19),static_cast<float>(std::max(1.,1.4*o.place.scale/100.))); outline.SetLineJoin(Gdiplus::LineJoinRound);
@@ -483,12 +502,21 @@ void PutMapBitmap(Overlay& o,const RECT& r,HBITMAP bitmap,const std::uint32_t* p
 // A car number or PIT in the overlay's font, centred in its box.
 void DrawMapText(Gdiplus::Graphics& graphics,const Overlay& o,const DrawCommand& c,int width,int height) {
     graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-    Gdiplus::Font font(o.dc,o.fonts[c.font]);
     // Typographic: no padding around the text, so three digits fit where two did.
     Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic()); format.SetAlignment(Gdiplus::StringAlignmentCenter); format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
     format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap|Gdiplus::StringFormatFlagsNoClip);
     Gdiplus::SolidBrush brush(Gdiplus::Color(255,GetRValue(c.color),GetGValue(c.color),GetBValue(c.color)));
-    graphics.DrawString(c.text.c_str(),static_cast<int>(c.text.size()),&font,Gdiplus::RectF(0,0,static_cast<float>(width),static_cast<float>(height)),&format,&brush);
+    auto draw=[&](const Gdiplus::Font& font) {
+        graphics.DrawString(c.text.c_str(),static_cast<int>(c.text.size()),&font,Gdiplus::RectF(0,0,static_cast<float>(width),static_cast<float>(height)),&format,&brush);
+    };
+    if(o.bufferFont>0) {
+        // Private GDI faces are not necessarily discoverable by GDI+ from an HFONT.
+        LOGFONTW spec{}; GetObjectW(o.fonts[c.font],sizeof(spec),&spec);
+        const auto style=spec.lfWeight>=FW_SEMIBOLD?Gdiplus::FontStyleBold:Gdiplus::FontStyleRegular;
+        Gdiplus::Font font(&MapFontFamily(o),static_cast<float>(std::abs(spec.lfHeight)),style,Gdiplus::UnitPixel);
+        if(font.GetLastStatus()==Gdiplus::Ok) { draw(font); return; }
+    }
+    draw(Gdiplus::Font(o.dc,o.fonts[c.font]));
 }
 // Text without a marker under it, such as PIT; drawn once, then blended.
 void PaintMapLabel(Overlay& o,const DrawCommand& c) {

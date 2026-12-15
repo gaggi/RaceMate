@@ -10,10 +10,10 @@ RowList::Row RoundedRow(const Overlay& o) {
 }
 void SetRounded(Overlay& o,bool on) { o.place.rounded=on; Fit(o); }
 // Where an overlay shows, first on every overlay page, and its Window section right under it: name, size, opacity,
-// fixed corner, updates and OBS's alpha. A page lists these rows under its own key with the WindowItem as id; the
+// anchor corner, updates and OBS's alpha. A page lists these rows under its own key with the WindowItem as id; the
 // name row expands to its edit field. Size and opacity are sliders, a few values are chosen in the row, and the
 // others' buttons show their value.
-enum WindowItem { WindowName, WindowSize, WindowOpacity, WindowBackground, WindowCorner, WindowRate, WindowObs, WindowShows, WindowRemove };
+enum WindowItem { WindowName, WindowSize, WindowOpacity, WindowBackground, WindowCorner, WindowRate, WindowObs, WindowShows, WindowRemove, WindowFont };
 constexpr int WindowNameEditId=180, WindowNameHeight=48;
 const wchar_t* OverlayCorners[]={L"Top left",L"Top right",L"Bottom left",L"Bottom right"};
 int CornerIndex(const Placement& place) { return (place.growLeft?1:0)+(place.growUp?2:0); }
@@ -21,12 +21,12 @@ int CornerIndex(const Placement& place) { return (place.growLeft?1:0)+(place.gro
 std::wstring MenuButton(const std::wstring& value) { return value+L"  ▾"; }
 // Off, your screen, OBS, or both: a bit for each, as the choices stand.
 RowList::Row ShowsRow(const Overlay& o) {
-    RowList::Row row; row.title=L"Shows on"; row.choices={L"Off",L"Screen",L"OBS",L"Both"}; row.choice=(o.place.enabled?1:0)+(o.place.spout?2:0);
+    RowList::Row row; row.title=L"Output"; row.choices={L"Off",L"Screen",L"OBS",L"Both"}; row.choice=(o.place.enabled?1:0)+(o.place.spout?2:0);
     const auto sender=L"“"+Wide(SpoutSenderName(o))+L"”";
     row.detail=row.choice==0?L"Neither on your screen nor in OBS":(row.choice==1?L"Your screen":(row.choice==2?L"OBS only, as Spout2 source "+sender:L"Your screen, and OBS as Spout2 source "+sender));
     return row;
 }
-// The name, first on the page, above Shows on; its arrow expands it to the edit field.
+// The name, first on the page, above Output; its arrow expands it to the edit field.
 RowList::Row OverlayNameRow(const Overlay& o,bool open) {
     RowList::Row row; row.title=L"Name"; row.detail=Name(o)+(o.customName.empty()?L"":L"  \u00B7  "+std::wstring(Titles[o.kind]));
     row.iconButtons={open?Glyph::Collapse:Glyph::Expand}; row.expandHeight=open?WindowNameHeight:0;
@@ -46,16 +46,19 @@ std::vector<std::pair<int,RowList::Row>> WindowRows(const Overlay& o) {
     auto add=[&](int item,const wchar_t* title,std::wstring detail) { RowList::Row row; row.title=title; row.detail=std::move(detail); rows.emplace_back(item,std::move(row)); return &rows.back().second; };
     auto slider=[](RowList::Row* row,int value,int from,int to) { row->slider=value; row->sliderMin=from; row->sliderMax=to; row->sliderStep=5; row->sliderUnit=L" %"; };
     slider(add(WindowSize,L"Size",L"Scales text and layout together"),o.place.scale,50,150);
+    if(o.kind!=StreamCoverKind && o.kind!=SideWarningKind) rows.emplace_back(WindowFont,FontRow(o.place.font,false));
     slider(add(WindowOpacity,L"Opacity",L"Lower lets the game show through"),o.place.opacity,40,100);
-    add(WindowBackground,L"Opacity for the background only",L"Only the panel fades; text and markings stay fully visible")->toggle=o.place.backgroundOnly?1:0;
-    // The Side Warning's bars stay centred on their monitor, so no corner holds them.
+    if(o.kind!=IndicatorsKind) add(WindowBackground,L"Fade background only",L"Only the panel fades; text and markings stay fully visible")->toggle=o.place.backgroundOnly?1:0;
+    // The Side by Side's bars stay centred on their monitor, so no corner holds them.
     if(o.kind!=SideWarningKind) {
-        auto* corner=add(WindowCorner,L"Fixed corner",std::wstring(OverlayCorners[CornerIndex(o.place)])+L"  \u00B7  it grows away from it");
+        auto* corner=add(WindowCorner,L"Anchor corner",std::wstring(OverlayCorners[CornerIndex(o.place)])+L"  \u00B7  it grows away from it");
         corner->choices={L"↖",L"↗",L"↙",L"↘"}; corner->choice=CornerIndex(o.place);
     }
-    auto* rate=add(WindowRate,L"Refresh rate",L"Times a second it redraws; lower uses less CPU");
-    for(int n:OverlayRates) rate->choices.push_back(std::to_wstring(n));
-    rate->choice=static_cast<int>(std::find(std::begin(OverlayRates),std::end(OverlayRates),o.place.rate)-std::begin(OverlayRates));
+    if(o.kind!=IndicatorsKind) {
+        auto* rate=add(WindowRate,L"Refresh rate",L"Times a second it redraws; lower uses less CPU");
+        for(int n:OverlayRates) rate->choices.push_back(std::to_wstring(n));
+        rate->choice=static_cast<int>(std::find(std::begin(OverlayRates),std::end(OverlayRates),o.place.rate)-std::begin(OverlayRates));
+    }
     // Straight alpha only for OBS's Default mode; while OBS gets nothing, nothing to choose.
     if(o.place.spout) {
         auto* alpha=add(WindowObs,L"OBS alpha",o.place.spoutPremultiplied?L"For OBS's Premultiplied alpha mode":L"For OBS's Default alpha mode");
@@ -66,6 +69,11 @@ std::vector<std::pair<int,RowList::Row>> WindowRows(const Overlay& o) {
 // A Window row's switch, slider, choice or button; choose is the page's menu, picked the choice clicked or the
 // slider's value. The name row's arrow is the page's own: it expands it.
 template<class Choose> void WindowCommand(Overlay& o,int item,int code,bool on,int picked,Choose choose) {
+    if(item==WindowFont && (code==RowList::kButton || code==RowList::kActivated)) {
+        const int font=PickFont(o.place.font,false,choose);
+        if(font!=o.place.font) { o.place.font=font; SettingChanged(); }
+        return;
+    }
     if(item==WindowBackground) { if(code==RowList::kToggled) { o.place.backgroundOnly=on; Fit(o); SettingChanged(); } return; }
     if(code==RowList::kChoice) {
         if(item==WindowShows) { o.place.enabled=picked&1; o.place.spout=(picked&2)!=0; if(picked) o.place.lastShows=picked; SettingChanged(); }
@@ -81,7 +89,6 @@ template<class Choose> void WindowCommand(Overlay& o,int item,int code,bool on,i
     }
     if(code!=RowList::kButton) return;
     if(item==WindowRemove) RemoveOverlayChoice(o);
-    (void)choose;
 }
 void WindowNameEditor(RowEditors& editors,const Overlay& o) {
     editors.Label(L"Name",0,10,84); SendMessageW(editors.Edit(WindowNameEditId,Name(o),88,10,410),EM_SETLIMITTEXT,127,0);

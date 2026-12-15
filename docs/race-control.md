@@ -1,7 +1,5 @@
 # Race Control
 
-Switch on **Sector times** among the standings columns for one column per sector; expand that row for **Sector detail**: SDK sectors or 3 mini-sectors each. Each sector column sorts by its header. Times appear as each sector is completed; a new S1 clears the previous lap's later sectors. See [sector timing and its limits](sector-timing.md).
-
 [Documentation](README.md) · [Fuel and pit strategy](fuel-and-pit-strategy.md)
 
 Race Control is a separate resizable window with an event feed on the left and full standings on the right. Open it from the **Race Control** page or the tray menu. The global previous/next-event shortcuts also open it when necessary.
@@ -36,7 +34,7 @@ Use **All**, **Incidents**, **Pit** or **Passes** to filter by category. The car
 
 The filter pill identifies the active car and can clear it. Previous/next navigation uses the events currently shown after filtering.
 
-Click a table heading to sort. **Event lap** can be enabled in settings to show the recorded lap beside an event's time; it sorts numerically. Unknown values sort last for the optional numeric fields.
+Click a table heading to sort. **Event lap** shows the recorded lap beside an event's time and sorts numerically. Unknown values sort last for the optional numeric fields. After sorting the standings, choose **Race Control → Standings order → Restore race order** to return to race positions.
 
 ## Replay and camera workflow
 
@@ -56,9 +54,11 @@ A replay jump waits for iRacing to reach the requested time before switching cam
 
 ## Standings and optional information
 
+Enable **Standings columns → Sector times** for one column per sector. Expand that row for **Sector detail** and choose **iRacing Sectors** or **3 mini-sectors per sector**. Each column sorts by its header. A new S1 clears the previous lap's later sectors. See [sector timing and its limits](sector-timing.md#race-control).
+
 Standings include class stripes, status pills and your incident count. In team races the count is the car's team total, which is what the incident limits use, including while a teammate drives. If iRacing stops sharing a car's points, for example after the race, the last known count stays visible. Available statuses include Pit, Out, Tow, Repair, Black, DQ and Inactive.
 
-Open the **Race Control** settings page, or right-click a table heading, to choose displayed fields. Its column switches are independent of overlay column switches. The settings list the columns left to right as the tables show them: drag a row by the grip at its left to move that column, in the standings and in the events alike. In the window itself, drag a column heading left or right; the settings follow. The sector columns move together. The order is saved; columns added in later versions appear next to their default neighbour.
+On the **Race Control** settings page, choose fields under **Standings columns** and **Event columns**. You can also right-click a table heading. These choices are independent of the overlays. Drag a row by its grip in settings or drag a column heading in the window. Both views keep the same order. The sector columns move together. RaceMate saves the order and places new columns beside their default neighbour after updates.
 
 | Group | Available fields |
 | --- | --- |
@@ -80,7 +80,7 @@ Optional fuel and iRating calculations share cached results with overlays and ar
 
 ## Adjust the window
 
-Drag the divider between event and standings tables to change their width ratio. The original split is **56% events / 44% standings**. Both tables retain a minimum width, and filters/replay controls remain accessible independently.
+**Table widths** describes the divider in the Race Control window. Drag it to change the split, initially **56% events / 44% standings**. Both tables retain a minimum width, and filters and replay controls remain accessible independently.
 
 | Divider action | Result |
 | --- | --- |

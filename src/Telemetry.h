@@ -39,6 +39,7 @@ public:
         PlayerCarTeamIncidentCount,
         LapDeltaToBestLap, LapDeltaToOptimalLap, LapDeltaToSessionBestLap, LapDeltaToSessionOptimalLap, LapDeltaToSessionLastlLap,
         LapDeltaToBestLap_OK, LapDeltaToOptimalLap_OK, LapDeltaToSessionBestLap_OK, LapDeltaToSessionOptimalLap_OK, LapDeltaToSessionLastlLap_OK,
+        BrakeABSactive, Throttle, RPM, Clutch, Gear, VelocityX, VelocityY, YawRate,
         VarCount
     };
     explicit Telemetry(const wchar_t* mappingName = L"Local\\IRSDKMemMapFileName") : name_(mappingName) {}
@@ -60,6 +61,7 @@ private:
     const unsigned char* view_ = nullptr;
     size_t size_ = 0;
     int tick_ = -1, sessionUpdate_ = -1, sessionNumber_ = -1;
+    IndicatorTracker indicators_;
     bool resolved_ = false;
     std::vector<unsigned char> data_;
     std::array<VariableHeader, VarCount> vars_{};
