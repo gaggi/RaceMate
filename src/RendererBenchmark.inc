@@ -15,7 +15,7 @@ int RunRendererBenchmark() {
         for(auto& layout:app.layouts) layout.name=L"Benchmark "+std::to_wstring(GetCurrentProcessId());
         // Assets are loaded before warmup; every run uses the same official geometry.
         const std::atomic_bool cancel=false;
-        auto loaded=trackmap::Load(*trackmap::FindSource(353),std::filesystem::path(L"build/qa/renderer-track-cache"),cancel);
+        auto loaded=trackmap::Load(*trackmap::FindSource(353,"limerock 2019 gp"),std::filesystem::path(L"build/qa/renderer-track-cache"),cancel);
         if(!loaded.map || loaded.map.geometry.direction==0) throw std::runtime_error("Benchmark needs the prepared Lime Rock SVG geometry");
         trackMap.geometry=std::move(loaded.map.geometry); trackMap.ready=trackMap.preview=true; trackMap.id=353; ++trackMap.revision;
         PreviewData(0); InvalidateModel();

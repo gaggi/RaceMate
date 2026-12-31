@@ -26,6 +26,15 @@ int Count(const EventRecorder& recorder,EventType type) {
 }
 }
 void RaceControlTests() {
+    {
+        auto s=TestSession(); auto f=TestFrame(); EventRecorder marks;
+        marks.Update(s,f);
+        Require(marks.Bookmark(s,f) && marks.Events().back().type==EventType::Bookmark &&
+            marks.Events().back().car==1 && marks.Events().back().time==100 && marks.Events().back().lap==4,"bookmark player and instant");
+        f.onTrack=false; f.camera=0;
+        Require(marks.Bookmark(s,f) && marks.Events().back().number=="007","bookmark watched car");
+        f.replay=true; Require(!marks.Bookmark(s,f),"no accidental live bookmark in replay");
+    }
     Require(DriverFlags(0).empty() && DriverFlags(0x40000u|0x8u).empty(),"service eligibility and global yellow are not penalties");
     Require(DriverFlags(0x10000u)=="BLACK" && DriverFlags(0x80000u)=="SLOW" && DriverFlags(0x100000u)=="REPAIR","driver penalty bit definitions");
     Require(DriverFlags(0x190000u)=="BLACK SLOW REPAIR","simultaneous driver flags remain visible");

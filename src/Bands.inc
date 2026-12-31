@@ -1,9 +1,11 @@
 // Rows shared by the overlay pages: the name at the top, removing it at the bottom, the Window section, rounded corners under Layout, and header and footer,
-// each with a switch and its four metric slots in the expanded row.
+// each with a switch and its values for the left and the right side in the expanded row.
 std::wstring SlotsText(const Slots& metrics) {
-    std::wstring text;
-    for(int slot=0;slot<SlotCount;++slot) text+=(slot?L"  \u00B7  ":L"")+std::wstring(metrics[slot]==NoMetric?L"\u2014":MetricTitles[metrics[slot]]);
-    return text;
+    auto side=[](const std::vector<int>& ids) {
+        std::wstring text; for(int id:ids) text+=(text.empty()?L"":L", ")+std::wstring(MetricTitles[id]);
+        return text.empty()?std::wstring(L"\u2014"):text;
+    };
+    return L"Left: "+side(metrics.left)+L"  \u00B7  Right: "+side(metrics.right);
 }
 RowList::Row RoundedRow(const Overlay& o) {
     RowList::Row row; row.title=L"Rounded corners"; row.detail=L"Off: square corners."; row.toggle=o.place.rounded?1:0; return row;
@@ -108,19 +110,69 @@ bool WindowNameCommand(Overlay& o,RowEditors& editors,int code) {
 }
 RowList::Row BandRow(const Overlay& o,bool footer) {
     RowList::Row row; row.title=footer?L"Footer":L"Header";
-    row.detail=SlotsText(footer?o.bands.footer.metrics:o.bands.headerMetrics); row.toggle=(footer?o.bands.footer.enabled:o.bands.header)?1:0;
+    row.detail=SlotsText(footer?o.bands.footer.metrics:o.bands.headerMetrics);
+    if(const int hidden=o.hiddenValues[footer?1:0]) row.detail=std::to_wstring(hidden)+L" hidden, the overlay is too narrow  \u00B7  "+row.detail;
+    row.toggle=(footer?o.bands.footer.enabled:o.bands.header)?1:0;
     return row;
 }
 void SetBand(Overlay& o,bool footer,bool on) { (footer?o.bands.footer.enabled:o.bands.header)=on; }
-// The four slots of an expanded header or footer row, as combo boxes firstId to firstId+3, two per
-// line so they fit the narrowest window.
-constexpr int BandEditorHeight=84;
-void BandEditors(RowEditors& editors,const Overlay& o,bool footer,int firstId) {
+// The values of an expanded header or footer row: the left side's list beside the right side's, which fits the
+// narrowest window. Each value has a grip to drag it, a combo box and a button to remove it; one more button adds.
+constexpr int BandComboId=3000, BandRemoveId=3100, BandGripId=3200, BandAddId=3300, BandEndId=3302, BandSidePitch=268;
+constexpr WORD BandPressed=0x7F02; // A posted click: the page replaces the clicked button itself.
+static_assert(MaxSideValues<=50);
+bool IsBandId(int id) { return id>=BandComboId && id<BandEndId; }
+Slots& BandSlots(Overlay& o,bool footer) { return footer?o.bands.footer.metrics:o.bands.headerMetrics; }
+int BandEditorHeight(const Overlay& o,bool footer) {
     const Slots& metrics=footer?o.bands.footer.metrics:o.bands.headerMetrics;
-    const std::vector<std::wstring> titles(std::begin(MetricTitles),std::end(MetricTitles));
-    const wchar_t* labels[]={L"Left",L"Right 1",L"Right 2",L"Right 3"};
-    for(int slot=0;slot<SlotCount;++slot) { const int x=slot%2*268, y=10+slot/2*36; editors.Label(labels[slot],x,y,56); editors.Combo(firstId+slot,titles,metrics[slot],x+60,y,188); }
+    return 74+DragGrip::Pitch*static_cast<int>(std::max(metrics.left.size(),metrics.right.size()));
 }
-void ApplyBandEditor(RowEditors& editors,Overlay& o,bool footer,int id,int firstId) {
-    (footer?o.bands.footer.metrics:o.bands.headerMetrics)[id-firstId]=std::clamp(editors.Selection(id),0,MetricCount-1);
+void BandEditors(RowEditors& editors,const Overlay& o,bool footer) {
+    const Slots& metrics=footer?o.bands.footer.metrics:o.bands.headerMetrics;
+    const std::vector<std::wstring> titles(std::begin(MetricTitles)+1,std::end(MetricTitles)); // Without None: remove it instead.
+    const std::array<int,2> counts{static_cast<int>(metrics.left.size()),static_cast<int>(metrics.right.size())};
+    for(int side=0;side<2;++side) {
+        const auto& ids=side?metrics.right:metrics.left; const int x=side*BandSidePitch;
+        editors.Label(side?L"Right side":L"Left side",x,6,200);
+        for(int i=0;i<counts[side];++i) {
+            const int y=34+i*DragGrip::Pitch, slot=side*50+i;
+            editors.Grip(BandGripId+slot,L"Move "+std::wstring(MetricTitles[ids[i]]),side,i,counts,BandSidePitch,x,y);
+            const HWND choice=editors.Combo(BandComboId+slot,titles,ids[i]-1,x+24,y,188);
+            editors.SquareButton(BandRemoveId+slot,L"\u2715",choice,x+216,y);
+        }
+        if(counts[side]<MaxSideValues) editors.Button(BandAddId+side,L"Add value",x+24,34+counts[side]*DragGrip::Pitch,100);
+    }
+}
+// Value: another value in place. Layout: added, removed or moved; the page builds its controls anew and gives `focus` the focus.
+enum class BandChange { None, Value, Layout };
+BandChange BandCommand(RowEditors& editors,Overlay& o,bool footer,int id,int code,LPARAM target,HWND page,int& focus) {
+    Slots& metrics=BandSlots(o,footer);
+    if(code==BN_CLICKED && id>=BandRemoveId && (id<BandGripId || id>=BandAddId)) { PostMessageW(page,WM_COMMAND,MAKEWPARAM(id,BandPressed),0); return BandChange::None; }
+    if(id>=BandAddId) {
+        const int side=id-BandAddId; auto& ids=side?metrics.right:metrics.left;
+        if(code!=BandPressed || static_cast<int>(ids.size())>=MaxSideValues) return BandChange::None;
+        // The first value neither side shows yet.
+        int next=TrackMetric;
+        for(int metric=NoMetric+1;metric<MetricCount;++metric)
+            if(std::find(metrics.left.begin(),metrics.left.end(),metric)==metrics.left.end() && std::find(metrics.right.begin(),metrics.right.end(),metric)==metrics.right.end()) { next=metric; break; }
+        ids.push_back(next); focus=BandComboId+side*50+static_cast<int>(ids.size())-1; return BandChange::Layout;
+    }
+    const int slot=(id-BandComboId)%100, side=slot/50, index=slot%50; auto& ids=side?metrics.right:metrics.left;
+    if(index>=static_cast<int>(ids.size())) return BandChange::None;
+    if(id<BandRemoveId) {
+        if(code!=CBN_SELCHANGE || editors.Selection(id)<0) return BandChange::None;
+        ids[index]=std::clamp(editors.Selection(id)+1,NoMetric+1,MetricCount-1); return BandChange::Value;
+    }
+    if(id<BandGripId) {
+        if(code!=BandPressed) return BandChange::None;
+        ids.erase(ids.begin()+index);
+        focus=ids.empty()?BandAddId+side:BandRemoveId+side*50+std::min(index,static_cast<int>(ids.size())-1); return BandChange::Layout;
+    }
+    if(code!=DragGrip::kMoved) return BandChange::None;
+    const int toSide=target>=100?1:0; int to=static_cast<int>(target%100); auto& other=toSide?metrics.right:metrics.left;
+    if(toSide!=side && static_cast<int>(other.size())>=MaxSideValues) return BandChange::None;
+    const int metric=ids[index]; ids.erase(ids.begin()+index);
+    if(toSide==side && to>index) --to;
+    to=std::clamp(to,0,static_cast<int>(other.size())); other.insert(other.begin()+to,metric);
+    focus=BandGripId+toSide*50+to; return BandChange::Layout;
 }

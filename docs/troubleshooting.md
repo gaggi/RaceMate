@@ -2,6 +2,17 @@
 
 [Documentation](README.md) · [Getting started](getting-started.md)
 
+> [!TIP]
+> Turn on **Preview** first. If the sample overlays appear, RaceMate itself works, and the cause is the connection or a display condition.
+
+| Problem with | Go to |
+| --- | --- |
+| **Overlays** | [Missing](#overlays-are-missing) · [Side by Side, Radar or Traffic](#side-by-side-radar-or-traffic-do-not-show) · [Cannot be moved](#i-cannot-click-or-drag-an-overlay) · [Wrong font](#an-overlay-uses-an-unexpected-font) · [Wrong layout](#a-layout-keeps-changing-or-the-wrong-one-is-active) |
+| **Values** | [Fuel and strategy](#fuel-and-strategy-values-are-missing) · [Gap jumps or NO DATA](#a-gap-changed-unexpectedly) · [Traffic messages](#a-traffic-message-appears-twice-or-is-missing) · [Weather](#weather-trends-or-wind-direction-are-missing) · [SLIP lamp](#slip-stays-dark-or-flashes-too-often) |
+| **Track Map and replays** | [Map blank or misaligned](#track-map-is-blank-or-misaligned) · [Event cannot be replayed](#race-control-cannot-replay-an-event) |
+| **OBS** | [Source shows nothing](#obs-lists-the-source-but-shows-nothing) · [Dark edges](#obs-output-has-black-corners-or-dark-edges) |
+| **The program** | [Not connected](#racemate-is-not-connected) · [Shortcut in use](#a-shortcut-is-marked-in-use) · [Updates](#update-check-or-installation-fails) · [Defender](#microsoft-defender-reports-a-threat) · [CPU usage](#unexpected-cpu-usage) · [Report a bug](#reporting-a-reproducible-issue) |
+
 ## Overlays are missing
 
 1. Turn on **Preview**. If sample overlays appear, the application can render; check the simulator connection and the conditions below.
@@ -26,6 +37,19 @@ After Preview is off, disconnected overlays hide automatically. A transparent Tr
 
 Radar lanes and Side by Side come from iRacing's spotter; without it (off the track, or just joined) lanes are guessed from overlapping cars. See [Overlays](overlays.md#radar).
 
+## A traffic message appears twice or is missing
+
+The [Race Alerts window](overlays.md#race-alerts) and each Relative have separate switches. Disable a repeated message in the window where you do not want it. Enable **Driver** in Relative for the full text. Race Alerts stays hidden between messages during live driving. **Traffic delta** needs a measured gap to a direct class rival before the first pass and after the second pass involving the same traffic car. An incomplete pair, a pit stop or a change of rival can leave one side blank.
+
+## A gap changed unexpectedly
+
+1. Check which timing you saw. [Relative](overlays.md#relative) uses the following car’s pace to cover the distance. [Standings](overlays.md#standings) can show the time since the leading car passed a point or the last timing at the line.
+2. Before the next drive, enable **Overlays → Relative → Diagnostics → Gap diagnostics**. If the gap looks wrong, press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> or your assigned [bookmark button](race-control.md#bookmarks) while still in the car. Large jumps also trigger a capture automatically.
+3. Leave the car and copy `%LOCALAPPDATA%\RaceMate\gap-trace.csv` before another batch replaces it. Check the session and time in the file. If nothing triggered a capture, an older file may still be there. Include the car number, track and approximate session time in your report.
+4. Switch the option off after saving the file. See [capture limits](layouts-and-settings.md#gap-diagnostics).
+
+If **NO DATA** appears while driving, RaceMate has received no new simulator tick for at least 750 ms. Check the connection before trying the refuel shortcut again.
+
 ## SLIP stays dark or flashes too often
 
 - **No lamps at all.** Enable **Driving Indicators** and the individual lamps in the active layout. Use **Move** to check placement. **Always visible** with **Inactive opacity** above 0% shows a dim lamp while driving with the required data. Replay, the garage and towing suppress live indications.
@@ -48,7 +72,7 @@ Starting the executable twice normally brings the existing settings window forwa
 
 ## I cannot click or drag an overlay
 
-Overlays are click-through outside Move mode. Enable it with the Overlays page, tray menu or Ctrl + Alt + Shift + E, drag the overlay, then finish Move mode.
+Overlays are click-through outside Move mode. Enable it with the Overlays page, tray menu or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd>, drag the overlay, then finish Move mode.
 
 A red border means that overlay's settings page is open. The dashed yellow border means Move mode. The red selection border alone does not enable dragging.
 
@@ -68,6 +92,8 @@ Check the status banner for the conflicting shortcut names. Local Race Control k
 
 | Symptom | What to check |
 | --- | --- |
+| No extra litres shown | Check that tire and fuel service overlap, a measured or manual fuel rate is available, no mandatory repairs are pending and at least one more litre fits. See [planned service](fuel-and-pit-strategy.md#planned-service). |
+| No position range beside pit exit | The two stop durations may give the same class position. A missing tire time also suppresses the range. |
 | No consumption average | Complete whole green laps; partial, pit, out, caution and refueling laps are excluded |
 | AVG 10 has a smaller count | Fewer than ten valid samples have been learned; the displayed count is intentional |
 | Missing finish projection | Race state, usable leader/field progress and pace are required |
@@ -91,7 +117,7 @@ Car-relative wind needs a heading for the car being driven or watched. If iRacin
 
 1. Enable Track Map, which starts disabled, and choose the intended **Map/Circle/Line** layout.
 2. For the official Map, inspect its track/load status and try **Retry**. An uncached layout needs access to iRacing's public asset server.
-3. Confirm the exact TrackID/layout is supported. The official Map intentionally leaves unknown layouts empty.
+3. Confirm iRacing has supplied a TrackID and internal TrackName. RaceMate checks the official paths for that exact layout. A missing SVG or a different folder convention can prevent loading.
 4. If the track draws without markers, its direction may be unresolved or car positions may be unavailable.
 5. If labels are missing, enable Corner numbers/names. Some circuits have numbers only. Retry bypasses the six-hour wait after a failed label request.
 6. Use Circle or Line when you want a lap-position display without SVG downloads.
@@ -113,6 +139,12 @@ Use **Settings → Updates → Check now** to see an explicit result. Startup fa
 If RaceMate cannot replace its executable in the current folder, download the matching architecture from [releases](https://github.com/gaggi/RaceMate/releases), quit via **Exit**, then replace the executable manually in a user-writable location. Keep `settings.ini`; it lives separately. If no compatible direct asset exists, the button opens the release page instead.
 
 After moving the executable, turn **Start with Windows** off and on from the new location to update the startup path.
+
+## Microsoft Defender reports a threat
+
+Keep the reported file in quarantine and stop using the affected build. Leave real-time protection enabled. Record the detection name, time, file path and RaceMate version from Protection history. If you ran the file, [update Defender and run a full scan](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/virus-and-threat-protection-in-the-windows-security-app).
+
+Please report the detection to the developer. A suspected false positive needs verification. The developer can submit the affected sample to [Microsoft Security Intelligence](https://www.microsoft.com/en-us/wdsi/filesubmission) for analysis. Avoid restoring the file or creating an antivirus exclusion to run it.
 
 ## Closing the window did not stop RaceMate
 
@@ -148,3 +180,7 @@ premultiplied mode. For OBS **Default** (straight alpha), choose **Straight**
 in RaceMate. **Opaque** discards transparency, including rounded corners. A mismatch
 between straight and premultiplied alpha can cause dark edges or incorrect
 brightness. RaceMate and OBS should run on the same GPU.
+
+---
+
+← [Race Control](race-control.md) · [All guides](README.md)

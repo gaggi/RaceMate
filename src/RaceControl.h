@@ -2,7 +2,7 @@
 #include "Core.h"
 #include <cstdint>
 namespace rm {
-enum class EventType { Offtrack, Incident, Crash, PitEntry, PitStop, Overtake };
+enum class EventType { Offtrack, Incident, Crash, PitEntry, PitStop, Overtake, Bookmark };
 struct RaceEvent {
     uint64_t id=0; EventType type=EventType::Incident;
     int session=-1, car=-1, lap=-1; double time=0;
@@ -12,6 +12,7 @@ struct RaceEvent {
 class EventRecorder {
 public:
     void Update(const Session&,const Frame&);
+    bool Bookmark(const Session&,const Frame&);
     // A reset keeps counting, so a revision never comes back with other events.
     void Reset() { const uint64_t revision=revision_+1; *this={}; revision_=revision; }
     const std::vector<RaceEvent>& Events() const { return events_; }

@@ -6,6 +6,7 @@
 namespace rm::trackmap {
 struct Loaded {
     Result map;
+    std::string track;
     bool fromCache=false;
     bool cached=false;
 };

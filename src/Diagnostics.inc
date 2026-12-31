@@ -60,6 +60,11 @@ void PumpFor(int ms) { const ULONGLONG end=GetTickCount64()+ms; MSG m{}; while(G
 std::vector<std::uint32_t> GrabScreen(const RECT& r) {
     const int w=r.right-r.left,h=r.bottom-r.top; std::vector<std::uint32_t> pixels(static_cast<size_t>(std::max(0,w))*std::max(0,h));
     if(pixels.empty()) return pixels;
+    // Finish the desktop composition after a window is shown/hidden before comparing its pixels.
+    using Flush=HRESULT(WINAPI*)();
+    static const auto flush=reinterpret_cast<Flush>(GetProcAddress(LoadLibraryW(L"dwmapi.dll"),"DwmFlush"));
+    GdiFlush();
+    if(flush) flush();
     HDC screen=GetDC(nullptr),dc=CreateCompatibleDC(screen); BITMAPINFO info{}; info.bmiHeader={sizeof(BITMAPINFOHEADER),w,-h,1,32,BI_RGB}; void* bits=nullptr;
     HBITMAP bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,nullptr,0); const auto old=SelectObject(dc,bitmap);
     BitBlt(dc,0,0,w,h,screen,r.left,r.top,SRCCOPY|CAPTUREBLT); GdiFlush(); std::memcpy(pixels.data(),bits,pixels.size()*4);
@@ -70,7 +75,7 @@ std::vector<std::uint32_t> GrabScreen(const RECT& r) {
 bool SeenOnScreen(const Overlay& o,std::ostream& report,const char* how) {
     RECT r{}; if(o.window) GetWindowRect(o.window,&r);
     InflateRect(&r,-4,-4); const auto with=GrabScreen(r);
-    ShowPage(Page::Overlays); PumpFor(150);
+    ShowPage(Page::Overlays); PumpFor(250);
     const auto without=GrabScreen(r); size_t changed=0;
     for(size_t i=0;i<with.size() && i<without.size();++i) changed+=((with[i]^without[i])&0xffffffu)!=0;
     const bool seen=!with.empty() && changed*10>=with.size();
@@ -149,7 +154,72 @@ bool FontDiagnostics(std::ostream& report) {
     report<<"Overlay fonts, private faces, search, preview, inheritance, persistence and fallback: "<<(ok?"PASS":"FAIL")<<"\n";
     return ok;
 }
-int RunDiagnostics(bool fontsOnly=false) {
+// Options of rows: checkboxes below each other, starting below the title; Top speed of the last lap, the session or both.
+bool OptionDiagnostics(std::ostream& report) {
+    bool ok=true; auto step=[&](int number,bool passed) { if(!passed) { ok=false; report<<"  row options: step "<<number<<"\n"; } };
+    auto& o=First(StandingsKind); const auto saved=o.table; const auto place=o.place; const auto section=Section(o);
+    app.savedSettings.clear(); Save(); // The run has switched every overlay on in memory only; Load below must find them so.
+    // Files from before hold the session's switch alone.
+    WritePrivateProfileStringW(section.c_str(),L"TopSpeedLap",nullptr,app.config.c_str()); WritePrivateProfileStringW(section.c_str(),L"TopSpeedSession",L"1",app.config.c_str());
+    Load(); step(1,!o.table.topSpeedLap && o.table.topSpeedSession);
+    WritePrivateProfileStringW(section.c_str(),L"TopSpeedSession",L"0",app.config.c_str()); Load(); step(2,o.table.topSpeedLap && !o.table.topSpeedSession);
+    app.savedSettings.clear(); o.place.enabled=true; o.table.extraColumns[TopSpeedColumn-BrandColumn]=true; SettingChanged();
+    const int single=ColumnWidth(o,TopSpeedColumn);
+    auto open=[&](Overlay& of,const wchar_t* title,int checks,const wchar_t* file) {
+        OpenOverlay(of);
+        const HWND window=FindWindowExW(ui.host.Content(),nullptr,L"LaunchMateRowList",nullptr); auto* list=reinterpret_cast<RowList*>(GetWindowLongPtrW(window,GWLP_USERDATA)); int row=-1;
+        for(size_t i=0;i<list->Rows().size();++i) if(list->Rows()[i].title==title) row=static_cast<int>(i);
+        if(row<0) { step(3,false); return window; }
+        list->PressIconButton(row,0); list->ScrollIntoView(row);
+        // One below the other, all at the same left edge, inside the open row.
+        const RECT area=list->ExpansionRect(row); std::vector<RECT> boxes;
+        for(HWND child=GetWindow(window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) if(IsWindowVisible(child)) { RECT r{}; GetWindowRect(child,&r); MapWindowPoints(nullptr,window,reinterpret_cast<POINT*>(&r),2); boxes.push_back(r); }
+        std::sort(boxes.begin(),boxes.end(),[](const RECT& a,const RECT& b){ return a.top<b.top; });
+        bool stacked=static_cast<int>(boxes.size())==checks;
+        for(size_t i=0;i<boxes.size();++i) stacked=boxes[i].left==area.left && boxes[i].bottom<=area.bottom+MulDiv(10,GetDpiForWindow(window),96) && (!i || boxes[i].top>=boxes[i-1].bottom) && stacked;
+        step(4,stacked); step(5,Export(app.main,file)); return window;
+    };
+    const HWND list=open(o,L"Top speed",2,L"build\\qa\\options-top-speed.bmp");
+    SendMessageW(GetDlgItem(list,223),BM_CLICK,0,0); step(6,o.table.topSpeedLap && o.table.topSpeedSession && ColumnWidth(o,TopSpeedColumn)==2*single);
+    const auto draws=[&](double speed) { const auto text=std::to_wstring(std::lround(speed*3.6)); return std::any_of(o.scene.begin(),o.scene.end(),[&](const DrawCommand& c){ return c.text==text; }); };
+    const auto& car=app.frame.cars[app.frame.player]; step(7,draws(car.lapTopSpeed) && draws(car.sessionTopSpeed));
+    step(8,Export(o.window,L"build\\qa\\top-speed-both.bmp"));
+    o.table.columnHeaders=true; SettingChanged(); step(9,Export(o.window,L"build\\qa\\top-speed-both-headings.bmp"));
+    app.savedSettings.clear(); Save(); Load(); step(10,o.table.topSpeedLap && o.table.topSpeedSession);
+    open(o,L"Status badges",5,L"build\\qa\\options-badges.bmp");
+    open(First(FuelKind),FuelModules[FiguresModule].title,FuelMetricCount,L"build\\qa\\options-fuel.bmp");
+    o.table=saved; o.place=place; SettingChanged(); ShowPage(Page::Overlays);
+    report<<"Row options below each other and below the title; top speed of the last lap, the session or both: "<<(ok?"PASS":"FAIL")<<"\n";
+    return ok;
+}
+// Alternating rows of every list: one switch and one contrast in Settings; off looks as before, with the quieter own row.
+bool RowShadeDiagnostics(std::ostream& report) {
+    bool ok=true; auto step=[&](int number,bool passed) { if(!passed) { ok=false; report<<"  alternating rows: step "<<number<<"\n"; } };
+    const auto fills=[](const Overlay& of,COLORREF color) { return std::count_if(of.scene.begin(),of.scene.end(),[&](const DrawCommand& c){ return c.type==DrawCommand::Fill && c.color==color; }); };
+    const std::array<int,3> kinds{RelativeKind,StandingsKind,LapTimesKind}; std::array<bool,3> enabled{};
+    for(int i=0;i<3;++i) { enabled[i]=First(kinds[i]).place.enabled; First(kinds[i]).place.enabled=true; }
+    ShowPage(Page::Settings);
+    const HWND window=FindWindowExW(ui.host.Content(),nullptr,L"LaunchMateRowList",nullptr); auto* list=reinterpret_cast<RowList*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+    int toggle=-1,contrast=-1; for(size_t i=0;i<list->Rows().size();++i) { if(list->Rows()[i].title==L"Alternating rows") toggle=static_cast<int>(i); if(list->Rows()[i].title==L"Contrast of alternating rows") contrast=static_cast<int>(i); }
+    step(1,toggle>=0 && contrast==toggle+1 && app.alternateRows && app.rowContrast==100 && AlternateRowInk()==RGB(27,31,36)); if(toggle<0 || contrast<0) return false;
+    for(int percent:{20,100,300}) {
+        list->SlideTo(contrast,percent); UpdateOverlays(); step(2,app.rowContrast==percent);
+        for(int kind:kinds) { const auto& o=First(kind); step(3,fills(o,AlternateRowInk())>0 && (kind==LapTimesKind || (fills(o,Ink::OwnRowStrong)==1 && !fills(o,Ink::OwnRow)))); }
+        step(4,Export(First(RelativeKind).window,L"build\\qa\\row-contrast-"+std::to_wstring(percent)+L".bmp"));
+    }
+    app.savedSettings.clear(); Save(); app.rowContrast=100; Load(); step(5,app.rowContrast==300 && app.alternateRows);
+    list->ScrollIntoView(contrast); step(6,Export(app.main,L"build\\qa\\settings-alternating-rows.bmp"));
+    // A click on the switch.
+    const RECT box=list->ToggleRect(toggle); const LPARAM at=MAKELPARAM((box.left+box.right)/2,(box.top+box.bottom)/2);
+    SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,at); SendMessageW(window,WM_LBUTTONUP,0,at); UpdateOverlays();
+    step(7,!app.alternateRows && list->Rows()[contrast].muted);
+    for(int kind:kinds) { const auto& o=First(kind); step(8,!fills(o,AlternateRowInk()) && !fills(o,Ink::OwnRowStrong) && (kind==LapTimesKind || fills(o,Ink::OwnRow)==1)); }
+    app.alternateRows=true; Load(); step(9,!app.alternateRows);
+    app.alternateRows=true; app.rowContrast=100; for(int i=0;i<3;++i) First(kinds[i]).place.enabled=enabled[i];
+    SettingChanged(); ShowPage(Page::Overlays);
+    report<<"Alternating rows: switch and contrast in Settings for Relative, Standings and Lap Times, stored, off as before: "<<(ok?"PASS":"FAIL")<<"\n"; return ok;
+}
+int RunDiagnostics(bool fontsOnly=false,bool optionsOnly=false) {
     // ok: the checks since the last one that reported it; allOk: every check. Each report line is its own verdict.
     bool allOk=true;
     MONITORINFO monitor{sizeof(monitor)};
@@ -168,6 +238,9 @@ int RunDiagnostics(bool fontsOnly=false) {
     SetWindowPos(app.main,nullptr,-30000,-30000,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
     ShowWindow(app.main,SW_SHOWNOACTIVATE); UpdateWindow(app.main);
     if(fontsOnly) return FontDiagnostics(report)?0:2;
+    if(optionsOnly) { const bool options=OptionDiagnostics(report); return RowShadeDiagnostics(report) && options?0:2; }
+    allOk=OptionDiagnostics(report) && allOk;
+    allOk=RowShadeDiagnostics(report) && allOk;
     bool ok=Export(app.main,L"build\\qa\\main-overlays.bmp");
     bool sectorChecked=false;
     {
@@ -179,15 +252,16 @@ int RunDiagnostics(bool fontsOnly=false) {
             exercised=true;
             const std::atomic_bool cancelled=false;
             const bool haveTurns=std::filesystem::exists(cache/std::to_wstring(id)/L"turns.svg",error);
-            auto loaded=trackmap::Load(*trackmap::FindSource(id),cache,cancelled,haveTurns);
+            const auto name=id==353?"limerock 2019 gp":(id==168?"suzuka grandprix":"okayama full");
+            auto loaded=trackmap::Load(*trackmap::FindSource(id,name),cache,cancelled,haveTurns);
             mapOk=loaded.fromCache && loaded.map && loaded.map.geometry.direction!=0 && mapOk;
             if(!loaded.map) continue;
-            app.preview=false; app.session.trackId=id; app.session.trackName=id==353?"limerock 2019 gp":(id==168?"suzuka grandprix":"okayama full");
+            app.preview=false; app.session.trackId=id; app.session.trackName=name;
             app.session.track=id==353?"Lime Rock Park":(id==168?"Suzuka International Racing Course":"Okayama International Circuit"); app.session.trackConfig=id==166?"Full Course":"Grand Prix";
             if(id==168) mapOk=loaded.map.geometry.bridged && loaded.map.geometry.length>4500 && loaded.map.geometry.length<5000 && mapOk;
             for(const auto& d:app.session.drivers) app.frame.cars[d.index].pct=std::fmod(d.index*.091+.05,1.);
             trackMap.task.Cancel(); trackMap.identity=std::to_string(id)+":"+trackmap::NormalizeName(app.session.trackName); trackMap.id=id;
-            trackMap.geometry=std::move(loaded.map.geometry); trackMap.ready=trackMap.cached=true; ++trackMap.revision;
+            trackMap.track=loaded.track; trackMap.geometry=std::move(loaded.map.geometry); trackMap.ready=trackMap.cached=true; ++trackMap.revision;
             o.map={}; UpdateOverlays();
             if(id==353) { allOk=SectorDiagnostics(report) && allOk; sectorChecked=true; }
             const auto bitmap=o.mapBitmap;
@@ -288,6 +362,13 @@ int RunDiagnostics(bool fontsOnly=false) {
         fuel.fuel=fuelSettings; SettingChanged();
         auto& map=First(TrackMapKind); const auto placement=map.place; map.place.enabled=true; SettingChanged();
         if(trackMap.ready) pitOk=std::any_of(map.scene.begin(),map.scene.end(),[](const DrawCommand& c){ return c.type==DrawCommand::MapCar && c.color==Ink::Accent; }) && Export(map.window,L"build\\qa\\trackmap-pit-exit.bmp") && pitOk;
+        // Exercise both label modes, with the original race-order checks in full-label mode.
+        const bool savedReduce=map.map.reduceLabels;
+        map.map.layout=LineLayout; map.map.reduceLabels=true; Fit(map); SettingChanged();
+        auto countLabels=[&] { return std::count_if(map.scene.begin(),map.scene.end(),[](const DrawCommand& c){ return c.type==DrawCommand::MapLabel; }); };
+        const auto reduced=countLabels();
+        map.map.reduceLabels=false; SettingChanged();
+        pitOk=reduced>0 && reduced<=countLabels() && pitOk;
         // Circle and line: no SVG needed, every car placed, the ring included; their own sizes.
         for(int layout:{CircleLayout,LineLayout}) {
             map.map.layout=layout; Fit(map); SettingChanged();
@@ -345,7 +426,7 @@ int RunDiagnostics(bool fontsOnly=false) {
             report<<"  track map layers: background "<<trackMap.geometry.background.shapes.size()<<" shapes, other configurations "<<trackMap.geometry.inactive.shapes.size()<<" shapes\n";
             map.map.surroundings=map.map.allConfigs=false; SettingChanged();
         }
-        map.place=placement; map.map.layout=MapLayout; Fit(map); SettingChanged();
+        map.place=placement; map.map.reduceLabels=savedReduce; map.map.layout=MapLayout; Fit(map); SettingChanged();
         // Standings: a faded row of its own at the predicted position, only when switched on.
         auto& standings=First(StandingsKind); const auto table=standings.table;
         const auto withoutExit=Rows(standings);
@@ -393,20 +474,20 @@ int RunDiagnostics(bool fontsOnly=false) {
         const auto savedPlan=app.fuelPlan;
         auto& finish=app.fuelPlan.prediction.finish;
         finish.leaderTotalDistance=19.08; finish.finalLapTimeLeft=13;
-        forecastOk=LeaderDistanceValue()==L"~19.08" && WhiteFlagTimeValue()==L"~13 s" && forecastOk;
+        forecastOk=LeaderDistanceValue()==L"19.08" && WhiteFlagTimeValue()==L"13 s" && forecastOk;
         // The leader of your class instead of overall: its own projection, and laps fewer than it; unknown stays unknown.
         finish.valid=true; finish.classLeaderTotalDistance=17.5; finish.ownLaps=15; finish.leaderLaps=19; finish.classLeaderLaps=16;
-        forecastOk=LeaderDistanceValue(true)==L"~17.50" && OwnLapsFewer()==4 && OwnLapsFewer(true)==1 && forecastOk;
+        forecastOk=LeaderDistanceValue(true)==L"17.50" && OwnLapsFewer()==4 && OwnLapsFewer(true)==1 && forecastOk;
         finish.classLeaderLaps=15; forecastOk=OwnLapsFewer(true)==0 && forecastOk;
         finish.classLeaderLaps=-1; finish.classLeaderTotalDistance=-1; forecastOk=OwnLapsFewer(true)==-1 && LeaderDistanceValue(true)==L"—" && forecastOk;
-        forecastOk=FooterValue(LapLeaderDistanceMetric)==L"Leader lap 8 / ~19.08" && forecastOk;
+        forecastOk=FooterValue(LapLeaderDistanceMetric)==L"Leader lap 8 / 19.08" && forecastOk;
         const Frame savedFrame=app.frame;
         // The leader's lap whichever car you watch, and not your own.
         app.frame.onTrack=false; app.frame.camera=3; app.frame.cars[0].completed=11; app.frame.cars[3].lap=5;
-        forecastOk=FooterValue(LapLeaderDistanceMetric)==L"Leader lap 12 / ~19.08" && forecastOk;
+        forecastOk=FooterValue(LapLeaderDistanceMetric)==L"Leader lap 12 / 19.08" && forecastOk;
         app.frame=savedFrame;
-        finish.finalLapTimeLeft=73; forecastOk=WhiteFlagTimeValue()==L"~1:13" && forecastOk;
-        finish.finalLapTimeLeft=0; forecastOk=WhiteFlagTimeValue()==L"~0 s" && forecastOk;
+        finish.finalLapTimeLeft=73; forecastOk=WhiteFlagTimeValue()==L"1:13" && forecastOk;
+        finish.finalLapTimeLeft=0; forecastOk=WhiteFlagTimeValue()==L"0 s" && forecastOk;
         finish.finalLapTimeLeft=std::numeric_limits<double>::quiet_NaN(); forecastOk=WhiteFlagTimeValue()==L"—" && forecastOk;
         finish.valid=false; forecastOk=LeaderDistanceValue()==L"—" && WhiteFlagTimeValue()==L"—" && forecastOk;
         forecastOk=FooterValue(LapLeaderDistanceMetric)==L"Leader lap 8 / —" && forecastOk;
@@ -416,10 +497,10 @@ int RunDiagnostics(bool fontsOnly=false) {
             if(NoBands(First(kind))) continue;
             auto& o=First(kind); const Bands bands=o.bands;
             o.bands.header=true; o.bands.footer.enabled=true;
-            o.bands.headerMetrics={LeaderDistanceMetric,WhiteFlagTimeMetric,NoMetric,NoMetric};
-            o.bands.footer.metrics={WhiteFlagTimeMetric,LeaderDistanceMetric,NoMetric,NoMetric};
+            o.bands.headerMetrics={{LeaderDistanceMetric},{WhiteFlagTimeMetric}};
+            o.bands.footer.metrics={{WhiteFlagTimeMetric},{LeaderDistanceMetric}};
             Save(); Load(); UpdateOverlays();
-            forecastOk=o.bands.header && o.bands.footer.enabled && o.bands.headerMetrics[0]==LeaderDistanceMetric && o.bands.footer.metrics[1]==LeaderDistanceMetric && forecastOk;
+            forecastOk=o.bands.header && o.bands.footer.enabled && o.bands.headerMetrics==Slots{{LeaderDistanceMetric},{WhiteFlagTimeMetric}} && o.bands.footer.metrics==Slots{{WhiteFlagTimeMetric},{LeaderDistanceMetric}} && forecastOk;
             bool leader=false,time=false;
             for(const auto& command:o.scene) { leader=leader || command.text==LeaderDistanceValue(); time=time || command.text==WhiteFlagTimeValue(); }
             forecastOk=leader && time && Export(o.window,L"build\\qa\\forecast-bands-"+std::to_wstring(kind)+L".bmp") && forecastOk;
@@ -433,9 +514,9 @@ int RunDiagnostics(bool fontsOnly=false) {
                 int combos=0;
                 for(HWND child=GetWindow(list,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) {
                     wchar_t name[32]{}; GetClassNameW(child,name,32);
-                    if(wcscmp(name,L"ComboBox")==0) { ++combos; forecastOk=SendMessageW(child,CB_GETCOUNT,0,0)==MetricCount && forecastOk; }
+                    if(wcscmp(name,L"ComboBox")==0) { ++combos; forecastOk=SendMessageW(child,CB_GETCOUNT,0,0)==MetricCount-1 && forecastOk; }
                 }
-                forecastOk=combos==SlotCount && forecastOk;
+                forecastOk=combos==2 && forecastOk;
             }
             ShowPage(Page::Overlays); o.bands=bands; Save();
         }
@@ -567,8 +648,8 @@ int RunDiagnostics(bool fontsOnly=false) {
             First(kind).table.nameFormat=1; SettingChanged();
             int before=BaseHeight(First(kind));
             First(kind).bands.header=true; SettingChanged(); displayOk=BaseHeight(First(kind))==before+32 && displayOk;
-            First(kind).bands.headerMetrics={OverlayNameMetric,TrackTempMetric,LocalTimeMetric}; SettingChanged();
-            Load(); displayOk=First(kind).bands.headerMetrics==Slots{OverlayNameMetric,TrackTempMetric,LocalTimeMetric} && FooterValue(OverlayNameMetric,&First(kind))==Titles[kind] && First(kind).bands.footer.metrics==savedTables[kind].bands.footer.metrics && displayOk;
+            First(kind).bands.headerMetrics={{OverlayNameMetric},{TrackTempMetric,LocalTimeMetric}}; SettingChanged();
+            Load(); displayOk=First(kind).bands.headerMetrics==Slots{{OverlayNameMetric},{TrackTempMetric,LocalTimeMetric}} && FooterValue(OverlayNameMetric,&First(kind))==Titles[kind] && First(kind).bands.footer.metrics==savedTables[kind].bands.footer.metrics && displayOk;
             OpenOverlay(First(kind)); Export(app.main,L"build\\qa\\integrated-settings-"+std::to_wstring(kind)+L".bmp"); Export(First(kind).window,L"build\\qa\\configured-header-status-"+std::to_wstring(kind)+L".bmp");
             const int expandedWidth=OverlayWidth(First(kind));
             First(kind).table.columnHeaders=false; SettingChanged(); displayOk=BaseHeight(First(kind))==before+5 && OverlayWidth(First(kind))<expandedWidth && displayOk;
@@ -603,13 +684,35 @@ int RunDiagnostics(bool fontsOnly=false) {
         report<<"Relative best and last lap columns: "<<(lapsOk?"PASS":"FAIL")<<"\n"; allOk=lapsOk && allOk;
     }
     {
+        GapTrace trace;
+        GapTrace::Sample sample{1,100,0,1,0,3,.1,.1,{{1,.11,.11,-1,1,Row::GapSource::Own,false}}};
+        trace.Record(sample);
+        sample.time+=.1; sample.neighbours.front().gap=-2; trace.Record(sample);
+        bool traceOk=!app.traceGaps && trace.clips.size()==1 && trace.clips.front().samples.size()==2;
+        sample.time+=.1; ++sample.generation; sample.neighbours.front().gap=-1; trace.Record(sample);
+        trace.Capture(true);
+        traceOk=traceOk && trace.clips.size()==2 && trace.clips.back().bookmark && trace.clips.back().samples.size()==1;
+        trace.Flush(app.config);
+        std::ifstream csv(std::filesystem::path(app.config).parent_path()/L"gap-trace.csv");
+        std::string line; int jumps=0,marks=0;
+        while(std::getline(csv,line)) { if(line.starts_with("1,jump,")) ++jumps; if(line.starts_with("2,bookmark,")) ++marks; }
+        traceOk=traceOk && trace.clips.empty() && jumps==2 && marks==1;
+        report<<"Relative gap trace: jump, session reset, manual capture and CSV: "<<(traceOk?"PASS":"FAIL")<<"\n";
+        allOk=traceOk && allOk;
+    }
+    {
         // Gap signs: off by default; the row order tells ahead from behind.
         const auto savedTables=Tables();
         First(StandingsKind).table.standings.separateClasses=false;
         Row ahead; ahead.gap=-7.5; Row behind; behind.gap=2.5;
         Row standing; standing.car.position=3; standing.gap=2.6; standing.interval=1.2;
         Row lapped=standing; lapped.lapDifference=1; lapped.intervalLaps=1;
-        bool signsOk=!First(RelativeKind).table.gapSigns && !First(StandingsKind).table.gapSigns;
+        Row rough=behind; rough.gapSource=Row::GapSource::Estimate;
+        bool marksOk=!app.markEstimates && Gap(rough,First(RelativeKind))==Gap(behind,First(RelativeKind));
+        app.markEstimates=true; Save(); app.markEstimates=false; Load();
+        marksOk=marksOk && app.markEstimates && Gap(rough,First(RelativeKind))==L"≈"+Gap(behind,First(RelativeKind));
+        app.markEstimates=false; Save();
+        bool signsOk=marksOk && !First(RelativeKind).table.gapSigns && !First(StandingsKind).table.gapSigns;
         signsOk=Gap(ahead,First(RelativeKind))==Format(7.5,First(RelativeKind).table.gapDecimals) && Gap(behind,First(RelativeKind))==Format(2.5,First(RelativeKind).table.gapDecimals) && signsOk;
         signsOk=Gap(standing,First(StandingsKind))==L"2.6" && Interval(standing,First(StandingsKind).table)==L"1.2" && Gap(lapped,First(StandingsKind))==L"1 L" && Interval(lapped,First(StandingsKind).table)==L"1 L" && signsOk;
         // The Standings' own gap decimals cover gap and interval, stored with the table.
@@ -704,7 +807,7 @@ int RunDiagnostics(bool fontsOnly=false) {
             && !laps.lapTimes.showReference && !shows(L"vs. Session best",Ink::Label) && lapsOk;
         laps.lapTimes=savedLaps; laps.place.enabled=savedEnabled; Fit(laps); Save(); UpdateOverlays();
         app.refuelSetAt=0; SendMessageW(app.main,WM_HOTKEY,7,0);
-        lapsOk=app.refuelSetAt && app.refuelText.rfind(L"+",0)==0 && app.refuelText.size()>3 && RefuelNote()==L"pit menu: "+app.refuelText && lapsOk;
+        lapsOk=app.refuelSetAt && app.refuelText.ends_with(L" L preview") && RefuelNote()==L"pit menu: "+app.refuelText && lapsOk;
         app.refuelSetAt=0; UpdateOverlays();
         report<<"Lap Times: newest first, best, caution and stint average, sectors with gaps to a stored reference, stored settings and size; the refuel shortcut and its note: "<<(lapsOk?"PASS":"FAIL")<<"\n"; allOk=lapsOk && allOk;
     }
@@ -841,11 +944,75 @@ int RunDiagnostics(bool fontsOnly=false) {
         report<<"Independent short license/iRating views, formatting, missing values, kept choice when hidden and persistence: "<<(shortOk?"PASS":"FAIL")<<"\n"; allOk=shortOk && allOk;
     }
     {
+        // Header and footer values: older files, any number per side, the editor, and too little room.
+        bool sidesOk=true; auto& o=First(RelativeKind); const auto section=Section(o); const auto savedBands=o.bands; const auto savedTable=o.table;
+        auto step=[&](int number,bool passed) { if(!passed) { sidesOk=false; report<<"  header and footer values: step "<<number<<"\n"; } };
+        auto old=[&](const wchar_t* const keys[],std::array<int,4> values) { for(int i=0;i<4;++i) WritePrivateProfileStringW(section.c_str(),keys[i],std::to_wstring(values[i]).c_str(),app.config.c_str()); };
+        for(const auto* key:{HeaderKeys[0],HeaderKeys[1],FooterKeys[0],FooterKeys[1]}) WritePrivateProfileStringW(section.c_str(),key,nullptr,app.config.c_str());
+        old(OldHeaderKeys,{LocalTimeMetric,SimTimeMetric,NoMetric,IncidentsMetric}); old(OldFooterKeys,{NoMetric,NoMetric,BrakeBiasMetric,NoMetric});
+        Load(); step(1,o.bands.headerMetrics==Slots{{LocalTimeMetric},{SimTimeMetric,IncidentsMetric}} && o.bands.footer.metrics==Slots{{},{BrakeBiasMetric}});
+        app.savedSettings.clear(); o.bands.footer.metrics={{},{}}; Save(); Load();
+        step(2,o.bands.headerMetrics==Slots{{LocalTimeMetric},{SimTimeMetric,IncidentsMetric}} && o.bands.footer.metrics==Slots{});
+        o.bands.header=true; o.bands.headerMetrics={{LocalTimeMetric,SimTimeMetric},{IncidentsMetric}}; SettingChanged();
+        OpenOverlay(o);
+        const HWND list=FindWindowExW(ui.host.Content(),nullptr,L"LaunchMateRowList",nullptr); const HWND page=GetParent(list);
+        auto* rows=reinterpret_cast<RowList*>(GetWindowLongPtrW(list,GWLP_USERDATA));
+        int header=-1; for(size_t i=0;rows && i<rows->Rows().size();++i) if(rows->Rows()[i].title==L"Header") header=static_cast<int>(i);
+        step(3,header>=0);
+        if(header>=0) {
+            rows->PressIconButton(header,0);
+            auto send=[&](int id,WORD code,LPARAM target=0) { SendMessageW(page,WM_COMMAND,MAKEWPARAM(id,code),target); };
+            { RECT choice{},remove{}; GetWindowRect(GetDlgItem(list,BandComboId),&choice); GetWindowRect(GetDlgItem(list,BandRemoveId),&remove);
+              step(16,remove.top==choice.top-1 && remove.bottom==choice.bottom+1 && remove.right-remove.left==remove.bottom-remove.top); }
+            send(BandGripId+1,DragGrip::kMoved,0); step(4,o.bands.headerMetrics==Slots{{SimTimeMetric,LocalTimeMetric},{IncidentsMetric}}); // Up within the left side.
+            send(BandGripId,DragGrip::kMoved,2); step(5,o.bands.headerMetrics==Slots{{LocalTimeMetric,SimTimeMetric},{IncidentsMetric}});  // Down again.
+            send(BandGripId,DragGrip::kMoved,101); step(6,o.bands.headerMetrics==Slots{{SimTimeMetric},{IncidentsMetric,LocalTimeMetric}});  // To the right side's end.
+            step(7,GetFocus()==GetDlgItem(list,BandGripId+51));
+            send(BandRemoveId+50,BandPressed); step(8,o.bands.headerMetrics==Slots{{SimTimeMetric},{LocalTimeMetric}} && !GetDlgItem(list,BandComboId+51));
+            send(BandAddId,BandPressed); step(9,o.bands.headerMetrics==Slots{{SimTimeMetric,TrackMetric},{LocalTimeMetric}});
+            SendMessageW(GetDlgItem(list,BandComboId+1),CB_SETCURSEL,AirTempMetric-1,0); send(BandComboId+1,CBN_SELCHANGE);
+            step(10,o.bands.headerMetrics==Slots{{SimTimeMetric,AirTempMetric},{LocalTimeMetric}} && !o.hiddenValues[0]);
+            // A real drag over the grip, from the left side's top to the right side's top.
+            rows->ScrollIntoView(header);
+            const HWND grip=GetDlgItem(list,BandGripId); const int dpi=GetDpiForWindow(grip); const LPARAM across=MAKELPARAM(MulDiv(BandSidePitch+20,dpi,96),2);
+            // Someone using the computer can take the mouse from the test, which cancels a drag, as it should: said, and tried again.
+            bool shot=false;
+            for(int attempt=0;attempt<3;++attempt) {
+                SendMessageW(grip,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(5,5)); SendMessageW(grip,WM_MOUSEMOVE,MK_LBUTTON,across); PumpFor(200);
+                if(GetCapture()==grip) SendMessageW(grip,WM_MOUSEMOVE,MK_LBUTTON,across);
+                shot=Export(app.main,L"build\\qa\\header-values-drag.bmp");
+                if(GetCapture()==grip) { SendMessageW(grip,WM_LBUTTONUP,0,across); break; }
+                report<<"  header and footer values: another window took the mouse, dragging again\n"; PumpFor(500);
+            }
+            step(11,shot);
+            PumpFor(500); // It settles, then the page takes the new order.
+            { const bool dropped=o.bands.headerMetrics==Slots{{AirTempMetric},{SimTimeMetric,LocalTimeMetric}} && !GetDlgItem(list,BandComboId+1); step(12,dropped);
+              if(!dropped) { report<<"  left"; for(int id:o.bands.headerMetrics.left) report<<" "<<id; report<<", right"; for(int id:o.bands.headerMetrics.right) report<<" "<<id; report<<", grip kept "<<(GetDlgItem(list,BandGripId)==grip)<<"\n"; } }
+            // Esc puts it back.
+            { const HWND back=GetDlgItem(list,BandGripId+50); SendMessageW(back,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(5,5)); SendMessageW(back,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(5,MulDiv(40,dpi,96)));
+              PumpFor(100); SendMessageW(back,WM_KEYDOWN,VK_ESCAPE,0); PumpFor(500);
+              step(17,o.bands.headerMetrics==Slots{{AirTempMetric},{SimTimeMetric,LocalTimeMetric}} && GetDlgItem(list,BandGripId+50)==back && GetCapture()!=back); }
+            o.bands.headerMetrics={{LocalTimeMetric,SimTimeMetric,SofMetric},{TrackTempMetric,TimeRemainingMetric,IncidentsMetric}}; o.table.driverColumns[1]=o.table.interval=true; SettingChanged();
+            send(PageRefreshId,0); send(BandGripId,DragGrip::kMoved,0); rows->ScrollIntoView(header); SetFocus(app.main);
+            step(13,Export(app.main,L"build\\qa\\header-values-editor.bmp") && Export(o.window,L"build\\qa\\header-values.bmp"));
+            o.bands.headerMetrics={{LocalTimeMetric,TrackLayoutMetric,SimTimeMetric,TemperaturesMetric,WindMetric},{SofMetric,TimeElapsedMetric,IncidentsMetric}}; SettingChanged(); send(PageRefreshId,0); send(BandGripId,DragGrip::kMoved,0); rows->ScrollIntoView(header);
+            // The outermost values stay; the settings say how many are hidden.
+            step(14,o.hiddenValues[0]>0); step(18,rows->Rows()[header].detail.find(L"hidden")!=std::wstring::npos);
+            // The clock may have moved on since the overlay was drawn.
+            { const auto drawn=[&](const std::wstring& clock) { return std::any_of(o.scene.begin(),o.scene.end(),[&](const DrawCommand& c){ return c.text==clock; }); };
+              const bool same=drawn(FooterValue(LocalTimeMetric)); if(!same) report<<"  header and footer values: the clock moved on, compared again after a redraw\n";
+              if(!same) { InvalidateModel(); UpdateOverlays(); } step(19,same || drawn(FooterValue(LocalTimeMetric))); }
+            step(15,Export(o.window,L"build\\qa\\header-values-narrow.bmp") && Export(app.main,L"build\\qa\\header-values-settings.bmp") && Export(app.main,L"build\\qa\\header-values-settings.bmp"));
+        }
+        ShowPage(Page::Overlays); o.bands=savedBands; o.table=savedTable; SettingChanged();
+        report<<"Header and footer values per side: older files, empty side, move, drag, remove, add, choose, too narrow: "<<(sidesOk?"PASS":"FAIL")<<"\n"; allOk=sidesOk && allOk;
+    }
+    {
         const Frame originalFrame=app.frame; const Session originalSession=app.session;
         bool footerOk=true;
         for(int kind=0;kind<2;++kind) {
-            First(kind).bands.footer.metrics={TrackTempMetric,CurrentLapMetric,TimeRemainingMetric}; SettingChanged();
-            Save(); Load(); footerOk=First(kind).bands.footer.metrics==Slots{TrackTempMetric,CurrentLapMetric,TimeRemainingMetric} && footerOk;
+            First(kind).bands.footer.metrics={{TrackTempMetric},{CurrentLapMetric,TimeRemainingMetric}}; SettingChanged();
+            Save(); Load(); footerOk=First(kind).bands.footer.metrics==Slots{{TrackTempMetric},{CurrentLapMetric,TimeRemainingMetric}} && footerOk;
             footerOk=Export(First(kind).window,L"build\\qa\\footer-custom-"+std::to_wstring(kind)+L".bmp") && footerOk;
             const int before=HeightWithTitle(First(kind));
             First(kind).bands.footer.enabled=false; SettingChanged();
@@ -853,7 +1020,7 @@ int RunDiagnostics(bool fontsOnly=false) {
             footerOk=Export(First(kind).window,L"build\\qa\\footer-hidden-"+std::to_wstring(kind)+L".bmp") && footerOk;
             First(kind).bands.footer={}; SettingChanged();
         }
-        footerOk=FooterValue(9)==L"Lap 8 / ~20" && FooterValue(10)==L"~12.6 laps" && FooterValue(16).find(L"SOF ")==0 && footerOk;
+        footerOk=FooterValue(9)==L"Lap 8 / 20" && FooterValue(10)==L"12.6 laps" && FooterValue(16).find(L"SOF ")==0 && footerOk;
         for(int metric=1;metric<MetricCount;++metric) footerOk=!FooterValue(metric).empty() && footerOk;
         app.frame.airTemperature=-5; app.frame.timeOfDay=86400+65*60;
         footerOk=FooterValue(4)==L"Air -5°C" && FooterValue(12)==L"Sim 01:05" && FooterValue(8)==L"Lap 8" && footerOk;
@@ -1140,7 +1307,7 @@ int RunDiagnostics(bool fontsOnly=false) {
         bool fitOk=true; WINDOWPLACEMENT saved{sizeof(saved)}; GetWindowPlacement(app.main,&saved);
         ShowWindow(app.main,SW_RESTORE); SetWindowPos(app.main,nullptr,0,0,1,1,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE); // Clamped to the minimum size.
         auto Ascii=[](const std::wstring& text){ std::string ascii; for(wchar_t c:text) ascii+=static_cast<char>(c<128?c:'?'); return ascii; };
-        auto check=[&](const std::wstring& title,int expected=8) {
+        auto check=[&](const std::wstring& title,int expected) {
             const HWND list=FindWindowExW(ui.host.Content(),nullptr,L"LaunchMateRowList",nullptr);
             auto* rows=list?reinterpret_cast<RowList*>(GetWindowLongPtrW(list,GWLP_USERDATA)):nullptr; int index=-1;
             if(rows) for(size_t i=0;i<rows->Rows().size() && index<0;++i) if(rows->Rows()[i].title==title) index=static_cast<int>(i);
@@ -1159,7 +1326,7 @@ int RunDiagnostics(bool fontsOnly=false) {
         // Each overlay's name and the layout's name.
         for(auto& o:app.overlays) if(o.number==1) { OpenOverlay(o); check(L"Name",2); }
         ShowPage(Page::Overlays); check(L"Name",2);
-        for(int kind:{RelativeKind,FuelKind,WeatherKind}) { OpenOverlay(First(kind)); check(L"Header"); check(L"Footer"); }
+        for(int kind:{RelativeKind,FuelKind,WeatherKind}) { OpenOverlay(First(kind)); const auto& b=First(kind).bands; const auto controls=[](const Slots& v){ return 4+3*static_cast<int>(v.left.size()+v.right.size()); }; check(L"Header",controls(b.headerMetrics)); check(L"Footer",controls(b.footer.metrics)); }
         for(int kind:{RelativeKind,StandingsKind}) { OpenOverlay(First(kind)); check(L"Status badges",5); }
         SetWindowPlacement(app.main,&saved); ShowPage(Page::Overlays);
         report<<"Expanded editors fit the narrowest window: "<<(fitOk?"PASS":"FAIL")<<"\n"; allOk=fitOk && allOk;
@@ -1189,7 +1356,7 @@ int RunDiagnostics(bool fontsOnly=false) {
                     for(int i=0;i<static_cast<int>(rows->Rows().size()) && !pressed;++i) if(rows->Rows()[i].button==L"Settings" && rows->Rows()[i].title==Name(o)) { rows->PressButton(i); pressed=true; }
                 }
                 if(!pressed) OpenOverlay(o);
-                pump(150); seen(o,how); previous=&o;
+                pump(250); seen(o,how); previous=&o;
             }
         }
         for(auto& o:app.overlays) o.place.backgroundOnly=false;
@@ -1237,7 +1404,10 @@ int RunDiagnostics(bool fontsOnly=false) {
             for(int i=0;i<count;++i) { const RECT toggle=rows->ToggleRect(i); rightmost=std::max(rightmost,toggle.right); }
             for(int i=0;i<count;++i) {
                 const auto& row=rows->Rows()[i];
-                if(row.header) { column=buttons=-1; continue; }
+                if(row.header) {
+                    if(row.title==L"When it shows") { report<<"  unexpected help section on "<<page<<"\n"; alignOk=false; }
+                    column=buttons=-1; continue;
+                }
                 const RECT toggle=rows->ToggleRect(i), button=rows->ButtonRect(i);
                 if(toggle.right>toggle.left) {
                     ++toggles;
@@ -1257,7 +1427,7 @@ int RunDiagnostics(bool fontsOnly=false) {
         };
         ShowPage(Page::Overlays); aligned("Overlays");
         ShowPage(Page::Settings); aligned("Settings");
-        constexpr const char* pages[]={"Relative","Standings","Fuel Calculator","Pit Assist","Weather","Track Map","Side by Side","Radar","Traffic","Adjustments","Stream Cover","Lap Times","Driving Indicators"};
+        constexpr const char* pages[]={"Relative","Standings","Fuel Calculator","Pit Assist","Weather","Track Map","Side by Side","Radar","Traffic","Adjustments","Stream Cover","Lap Times","Driving Indicators","Race Alerts"};
         static_assert(std::size(pages)==OverlayCount);
         for(int kind=0;kind<OverlayCount;++kind) { OpenOverlay(First(kind)); aligned(pages[kind]); }
         ShowPage(Page::Overlays);
@@ -1294,6 +1464,39 @@ int RunDiagnostics(bool fontsOnly=false) {
         bool choiceOk=true; auto& relative=First(RelativeKind); const Placement savedPlace=relative.place; const int savedDecimals=relative.table.gapDecimals;
         auto list=[]{ const HWND handle=FindWindowExW(ui.host.Content(),nullptr,L"LaunchMateRowList",nullptr); return handle?reinterpret_cast<RowList*>(GetWindowLongPtrW(handle,GWLP_USERDATA)):nullptr; };
         auto find=[&](const wchar_t* title){ if(auto* rows=list()) for(int i=0;i<static_cast<int>(rows->Rows().size());++i) if(rows->Rows()[i].title==title) return i; return -1; };
+        auto& alert=First(RaceAlertsKind);
+        const auto oldAlert=alert.alerts,oldRelative=relative.alerts;
+        const auto savedAlertPlace=alert.place;
+        alert.place.enabled=alert.place.spout=false;
+        bool alertsOk=true;
+        for(auto* o:{&relative,&alert}) {
+            OpenOverlay(*o);
+            for(int i:{FasterGroup,AfterTraffic,SlowAhead}) {
+                int row=find(AlertTitles[i]);
+                if(o==&alert && i==FasterGroup) {
+                    alertsOk=row<0 && alertsOk;
+                    continue;
+                }
+                if(row<0 || !list()->Rows()[row].buttonEnabled) { alertsOk=false; continue; }
+                list()->ScrollIntoView(row);
+                list()->PressButton(row);
+                const auto message=RaceNotice(*o);
+                alertsOk=IsWindowVisible(o->window) && message.type==i && std::any_of(o->scene.begin(),o->scene.end(),[&](const DrawCommand& c){ return c.text==message.text; }) && alertsOk;
+                if(o==&alert && i==SlowAhead)
+                    alertsOk=Export(app.main,L"build\\qa\\race-alerts-settings.bmp") && alertsOk;
+            }
+            SetRaceAlert(*o,SlowAhead,RowList::kToggled,false);
+            alertsOk=RaceNotice(*o).type<0 && !o->alerts[SlowAhead] && alertsOk;
+            o->alertSample=-1;
+            if(o==&relative) alertsOk=alert.alerts[SlowAhead] && alertsOk;
+        }
+        relative.alerts={true,true,false}; alert.alerts={false,false,true};
+        Save(); relative.alerts.fill(true); alert.alerts.fill(true); Load();
+        alertsOk=relative.alerts[FasterGroup] && !relative.alerts[SlowAhead] && !alert.alerts[FasterGroup] &&
+            !alert.alerts[AfterTraffic] && alert.alerts[SlowAhead] && alertsOk;
+        alert.alerts=oldAlert; relative.alerts=oldRelative; alert.place=savedAlertPlace; Save();
+        report<<"Race Alerts and Relative: independent switches, two and three preview buttons respectively, disabled preview: "<<(alertsOk?"PASS":"FAIL")<<"\n";
+        allOk=alertsOk && allOk;
         OpenOverlay(relative);
         int shows=find(L"Output"); choiceOk=shows>=0 && list()->Rows()[shows].choices.size()==4 && choiceOk;
         if(shows>=0) {
@@ -1374,6 +1577,25 @@ int RunDiagnostics(bool fontsOnly=false) {
         OpenOverlay(First(RelativeKind)); darkOk=Export(app.main,L"build\\qa\\main-dark-relative.bmp") && darkOk;
         ShowPage(Page::Settings); darkOk=Export(app.main,L"build\\qa\\main-dark-settings.bmp") && darkOk;
         OpenRaceControl(); darkOk=Export(raceControl.window,L"build\\qa\\race-control-dark.bmp") && darkOk; CloseRaceControl();
+        {
+            // A header value and an open column row in mid-drag; Esc puts them back.
+            auto& o=First(StandingsKind); OpenOverlay(o);
+            const HWND window=FindWindowExW(ui.host.Content(),nullptr,L"LaunchMateRowList",nullptr); auto* list=reinterpret_cast<RowList*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+            const int dpi=GetDpiForWindow(window); int header=-1,open=-1;
+            for(size_t i=0;i<list->Rows().size();++i) { if(list->Rows()[i].title==L"Header") header=static_cast<int>(i); if(list->Rows()[i].title==L"Sector times") open=static_cast<int>(i); }
+            list->PressIconButton(header,0); list->ScrollIntoView(header);
+            const HWND grip=GetDlgItem(window,BandGripId);
+            if(grip) {
+                SendMessageW(grip,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(5,5)); SendMessageW(grip,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(MulDiv(200,dpi,96),MulDiv(22,dpi,96)));
+                PumpFor(250); darkOk=Export(app.main,L"build\\qa\\header-values-drag-dark.bmp") && darkOk;
+                SendMessageW(grip,WM_KEYDOWN,VK_ESCAPE,0); PumpFor(400);
+            } else darkOk=false;
+            list->PressIconButton(header,0); list->PressIconButton(open,0); list->ScrollIntoView(open);
+            const RECT row=list->RowRect(open); const int x=MulDiv(18,dpi,96),y=(row.top+row.bottom)/2;
+            SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y)); SendMessageW(window,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(x,y-MulDiv(90,dpi,96)));
+            PumpFor(250); darkOk=Export(app.main,L"build\\qa\\rows-drag-dark.bmp") && darkOk;
+            SendMessageW(window,WM_KEYDOWN,VK_ESCAPE,0); PumpFor(400); ShowPage(Page::Overlays);
+        }
         app.theme=1; ApplyTheme(); Save(); darkOk=!UiTheme::Dark && UiTheme::Background==UiTheme::LightPalette.background && darkOk;
         ShowPage(Page::Overlays);
         report<<"Dark theme: chosen, stored, pages and Race Control drawn, light again: "<<(darkOk?"PASS":"FAIL")<<"\n"; allOk=darkOk && allOk;
@@ -1459,9 +1681,9 @@ int RunDiagnostics(bool fontsOnly=false) {
         UpdateOverlays(); centerOk=Export(First(0).window,L"build\\qa\\relative-centered-alone.bmp") && centerOk;
         auto& overlay=First(0); const int centerDpi=GetDpiForWindow(overlay.window),factor=centerDpi*overlay.place.scale;
         const int midY=MulDiv(TableRowsTop(First(0))+(First(RelativeKind).table.rows/2)*27+13-(ShowOverlayHeader(First(0))?0:32),factor,9600);
-        centerOk=GetPixel(overlay.dc,MulDiv(8,factor,9600),midY)==Ink::OwnRow && centerOk;
+        centerOk=GetPixel(overlay.dc,MulDiv(8,factor,9600),midY)==Ink::OwnRowStrong && centerOk;
         app.frame=savedFrame; app.session=savedSession; app.session.type="Practice";
-        app.frame.incidents=18; app.frame.incidentsKnown=true; app.session.incidentLimit=25; First(0).bands.footer.metrics={1,0,2};
+        app.frame.incidents=18; app.frame.incidentsKnown=true; app.session.incidentLimit=25; First(0).bands.footer.metrics={{TrackMetric},{IncidentsMetric}};
         UpdateOverlays(); centerOk=FooterValue(2)==L"18x" && centerOk;
         centerOk=Export(First(0).window,L"build\\qa\\relative-practice-colors.bmp") && centerOk;
         First(RelativeKind).table.rows=savedRows; First(RelativeKind).table.hidePit=savedHide; app.frame=savedFrame; app.session=savedSession; Save(); UpdateOverlays();
@@ -1792,13 +2014,13 @@ int RunDiagnostics(bool fontsOnly=false) {
         overlay={{},Ink::White}; CellRenderers[TeamColumn](leader,First(RelativeKind),overlay); extrasOk=overlay.text==L"Zeta Racing" && extrasOk;
         // Top speed in km/h of the last lap or, saved per overlay, of the session; a dash while unknown.
         {
-            Overlay& relative=First(RelativeKind); const bool savedTopSpeed=relative.table.topSpeedSession;
+            Overlay& relative=First(RelativeKind); const bool savedTopSpeed=relative.table.topSpeedSession, savedTopLap=relative.table.topSpeedLap;
             leader.car.lapTopSpeed=60; leader.car.sessionTopSpeed=65; unknown.car.lapTopSpeed=unknown.car.sessionTopSpeed=-1;
-            relative.table.topSpeedSession=false; overlay={{},Ink::White}; CellRenderers[TopSpeedColumn](leader,relative,overlay); extrasOk=overlay.text==L"216" && extrasOk;
-            relative.table.topSpeedSession=true; Save(); relative.table.topSpeedSession=false; Load();
+            relative.table.topSpeedLap=true; relative.table.topSpeedSession=false; overlay={{},Ink::White}; CellRenderers[TopSpeedColumn](leader,relative,overlay); extrasOk=overlay.text==L"216" && extrasOk;
+            relative.table.topSpeedLap=false; relative.table.topSpeedSession=true; Save(); relative.table.topSpeedLap=true; relative.table.topSpeedSession=false; Load();
             overlay={{},Ink::White}; CellRenderers[TopSpeedColumn](leader,relative,overlay); extrasOk=relative.table.topSpeedSession && overlay.text==L"234" && extrasOk;
             overlay={{},Ink::White}; CellRenderers[TopSpeedColumn](unknown,relative,overlay); extrasOk=overlay.text==L"—" && extrasOk;
-            relative.table.topSpeedSession=savedTopSpeed; Save();
+            relative.table.topSpeedLap=savedTopLap; relative.table.topSpeedSession=savedTopSpeed; Save();
         }
         app.ratingChanges.fill(NoRatingChange); app.ratingVersion=app.modelVersion;
         app.ratingChanges[leader.driver.index]=12; app.ratingChanges[saver.driver.index]=-10;
@@ -1892,6 +2114,38 @@ int RunDiagnostics(bool fontsOnly=false) {
         listOk=GetFocus()==list.Handle() && list.NotifiedRow()==29 && listOk;
         DestroyWindow(list.Handle());
         report<<"First click into a scrolled list hits the row under the mouse: "<<(listOk?"PASS":"FAIL")<<"\n"; allOk=(listOk) && allOk;
+    }
+    {
+        // Dragging a column row: it follows the mouse, the others slide aside, the open row's controls are a picture meanwhile.
+        bool dragOk=true; auto step=[&](int number,bool passed) { if(!passed) { dragOk=false; report<<"  dragging rows: step "<<number<<"\n"; } };
+        auto& o=First(StandingsKind); const auto savedTable=o.table; OpenOverlay(o);
+        const HWND window=FindWindowExW(ui.host.Content(),nullptr,L"LaunchMateRowList",nullptr); auto* list=reinterpret_cast<RowList*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+        std::vector<int> group; int open=-1;
+        for(size_t i=0;i<list->Rows().size();++i) if(list->Rows()[i].dragGroup==1) { group.push_back(static_cast<int>(i)); if(list->Rows()[i].title==L"Sector times") open=static_cast<int>(i); }
+        std::vector<int> order=o.table.columnOrder; std::erase(order,static_cast<int>(StatusColumn));
+        auto now=[&] { std::vector<int> ids=o.table.columnOrder; std::erase(ids,static_cast<int>(StatusColumn)); return ids; };
+        const int at=open-group.front(), scale=GetDpiForWindow(window); step(1,at>=2 && order.size()==group.size() && order[at]==SectorsColumn);
+        if(dragOk) {
+            list->PressIconButton(open,0); list->ScrollIntoView(open);
+            auto press=[&](int row) { const RECT rect=list->RowRect(row); const int y=(rect.top+rect.bottom)/2; SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(MulDiv(18,scale,96),y)); return y; };
+            auto to=[&](int y) { SendMessageW(window,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(MulDiv(18,scale,96),y)); };
+            auto controls=[&] { int count=0; for(HWND child=GetWindow(window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) if(IsWindowVisible(child)) ++count; return count; };
+            const int visible=controls(), height=list->RowRect(open).bottom-list->RowRect(open).top; step(2,visible>0);
+            // The open row two places up.
+            int y=press(open); to(y-height); to(y-2*height-height/4); PumpFor(300);
+            step(3,GetCapture()==window && !controls() && Export(app.main,L"build\\qa\\rows-drag.bmp"));
+            SendMessageW(window,WM_LBUTTONUP,0,MAKELPARAM(MulDiv(18,scale,96),y-2*height-height/4)); PumpFor(500);
+            auto expected=order; std::rotate(expected.begin()+at-2,expected.begin()+at,expected.begin()+at+1);
+            step(4,now()==expected && controls()==visible && list->Rows()[open-2].expandHeight>0 && GetCapture()!=window);
+            // Esc, and letting go at its own place, change nothing; the controls come back.
+            y=press(open-2); to(y+height*2); PumpFor(100); SendMessageW(window,WM_KEYDOWN,VK_ESCAPE,0); PumpFor(500); step(5,now()==expected && controls()==visible);
+            y=press(open-2); to(y+height/4); PumpFor(50); SendMessageW(window,WM_LBUTTONUP,0,MAKELPARAM(MulDiv(18,scale,96),y+height/4)); PumpFor(300); step(6,now()==expected && controls()==visible);
+            // Past the group's end it takes the last place; the list scrolls along by itself.
+            y=press(open-2); to(y+height); to(20000); PumpFor(1500); SendMessageW(window,WM_LBUTTONUP,0,MAKELPARAM(MulDiv(18,scale,96),20000)); PumpFor(500);
+            step(7,now().back()==SectorsColumn);
+        }
+        o.table=savedTable; SettingChanged(); ShowPage(Page::Overlays);
+        report<<"Dragging rows: follow the mouse, picture of open controls, drop, Esc, own place, scrolling to the end: "<<(dragOk?"PASS":"FAIL")<<"\n"; allOk=dragOk && allOk;
     }
     // Version tags compare numerically, a leading v is ignored, a suffix such as -beta sorts first; diagnostics never go online.
     bool updateOk=UpdateChecker::CurrentVersion()==Wide(RACEMATE_VERSION) && UpdateChecker::IsNewerVersion(L"v0.1.1",L"0.1.0") && UpdateChecker::IsNewerVersion(L"0.10.0",L"0.9.0")
@@ -2013,7 +2267,7 @@ int RunDiagnostics(bool fontsOnly=false) {
     }
     app.pitVisibility.Reset();
     app.preview=false; app.hidden=false; app.frame.pit=false; UpdateOverlays();
-    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind))&&ok;
+    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind && i!=RaceAlertsKind))&&ok;
     const auto originalSurface=app.frame.cars[app.frame.player].surface;
     app.frame.cars[app.frame.player].surface=2; UpdateOverlays(); ok=IsWindowVisible(First(3).window) && ok;
     ok=Export(First(3).window,L"build\\qa\\pit-approach.bmp") && ok;
@@ -2047,7 +2301,7 @@ int RunDiagnostics(bool fontsOnly=false) {
             f.cars[f.player].surface=surface; f.limiter=pit; f.time+=.1; InvalidateModel(); UpdateOverlays(); return PitStrip(limiter);
         };
         auto strip=phase(.85,50,false,false,2);
-        bool stripOk=strip.shown && strip.text==L"Brake for pit entry in 110 m" && strip.speedInk==Ink::Orange && strip.speed==L"180 / 56 km/h";
+        bool stripOk=strip.shown && strip.text==L"Brake for pit entry in 110 m" && strip.speedInk==Ink::Orange && strip.speed==L"+124 km/h · 56";
         stripOk=Export(limiter.window,L"build\\qa\\pit-strip-approach.bmp") && stripOk;
         const double approachLeft=strip.left; limiter.pitSeconds=true;
         strip=phase(.85,50,false,false,2); stripOk=strip.text==L"Brake for pit entry in 2.2 s" && stripOk; limiter.pitSeconds=false;
@@ -2076,13 +2330,13 @@ int RunDiagnostics(bool fontsOnly=false) {
     app.frame.cars[app.frame.player].surface=originalSurface;
     app.frame.pit=true; UpdateOverlays(); ok=IsWindowVisible(First(3).window)&&ok;
     app.frame.onTrack=false; UpdateOverlays();
-    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind))&&ok;
+    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind && i!=RaceAlertsKind))&&ok;
     app.frame.camera=4; app.frame.replay=true; UpdateOverlays();
-    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind))&&ok;
+    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind && i!=RaceAlertsKind))&&ok;
     ok=ReferenceCar(app.frame)==4 && !Rows(First(0)).empty() && ok;
     ok=Export(First(0).window,L"build\\qa\\relative-replay.bmp")&&ok;
     app.frame.replay=false; UpdateOverlays();
-    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind))&&ok;
+    for(int i=0;i<OverlayCount;++i) ok=(static_cast<bool>(IsWindowVisible(First(i).window))==(i!=3 && i!=SideWarningKind && i!=RadarKind && i!=TrafficKind && i!=AdjustmentsKind && i!=StreamCoverKind && i!=IndicatorsKind && i!=RaceAlertsKind))&&ok;
     app.frame.connected=false; UpdateOverlays();
     for(auto& o:app.overlays) ok=!IsWindowVisible(o.window)&&ok;
     app.preview=true; app.hidden=true; UpdateOverlays();
@@ -2181,10 +2435,10 @@ int RunDiagnostics(bool fontsOnly=false) {
         app.preview=true; app.hidden=false; traffic.place.enabled=true; traffic.traffic.cars=3; Fit(traffic); UpdateOverlays();
         auto text=[&](const std::wstring& t) { return std::any_of(traffic.scene.begin(),traffic.scene.end(),[&](const DrawCommand& c){ return c.type==DrawCommand::Text && c.text==t; }); };
         auto boxes=[&] { return std::count_if(traffic.scene.begin(),traffic.scene.end(),[](const DrawCommand& c){ return c.type==DrawCommand::RoundFill; }); };
-        bool trafficOk=IsWindowVisible(traffic.window) && boxes()==3 && text(L"#21  Luca Weber") && text(L"-0.8") && text(L"-2.6") && traffic.layeredAlpha;
+        bool trafficOk=IsWindowVisible(traffic.window) && boxes()==3 && text(L"#21  Luca Weber") && text(L"0.8 s") && text(L"2.6 s") && traffic.layeredAlpha;
         trafficOk=Export(traffic.window,L"build\\qa\\traffic.bmp",true) && trafficOk;
         traffic.traffic.background=true; Fit(traffic); UpdateOverlays(); trafficOk=!traffic.layeredAlpha && Export(traffic.window,L"build\\qa\\traffic-panel.bmp") && trafficOk;
-        traffic.traffic.cars=1; Fit(traffic); UpdateOverlays(); trafficOk=boxes()==1 && !text(L"-1.9") && trafficOk;
+        traffic.traffic.cars=1; Fit(traffic); UpdateOverlays(); trafficOk=boxes()==1 && !text(L"1.9 s") && trafficOk;
         // Live: you in a class lapping in 53 s; car 9, a GTP (45 s), 30 m behind on a 2470 m track: 0.55 s in its time.
         app.preview=false; app.frame.connected=app.frame.onTrack=true; app.frame.replay=false; app.frame.pit=false;
         for(auto& d:app.session.drivers) d.estimatedLapTime=53;
@@ -2195,12 +2449,12 @@ int RunDiagnostics(bool fontsOnly=false) {
         car.pit=false; car.surface=3; car.estTime=app.frame.cars[app.frame.player].estTime=-1;
         car.pct=std::fmod(own.pct-30/app.session.trackMeters+1,1.);
         app.frame.cars[app.frame.player].pit=false; app.now+=5000; UpdateOverlays();
-        trafficOk=IsWindowVisible(traffic.window) && boxes()==1 && text(L"#"+Wide(gtp.number)+L"  "+Wide(gtp.name)) && text(L"-0.5") && trafficOk;
+        trafficOk=IsWindowVisible(traffic.window) && boxes()==1 && text(L"#"+Wide(gtp.number)+L"  "+Wide(gtp.name)) && text(L"0.5 s") && trafficOk;
         // 300 m behind, 5.5 s: gone half a second later. 200 m, 3.6 s: back within a gap of 5 s.
         car.pct=std::fmod(own.pct-300/app.session.trackMeters+1,1.); app.now+=200; UpdateOverlays(); trafficOk=IsWindowVisible(traffic.window) && trafficOk;
         app.now+=500; UpdateOverlays(); trafficOk=!IsWindowVisible(traffic.window) && trafficOk;
         traffic.traffic.gap=5; Save(); Load(); trafficOk=traffic.traffic.gap==5 && traffic.traffic.background && trafficOk;
-        car.pct=std::fmod(own.pct-200/app.session.trackMeters+1,1.); app.now+=100; UpdateOverlays(); trafficOk=IsWindowVisible(traffic.window) && text(L"-3.6") && trafficOk;
+        car.pct=std::fmod(own.pct-200/app.session.trackMeters+1,1.); app.now+=100; UpdateOverlays(); trafficOk=IsWindowVisible(traffic.window) && text(L"3.6 s") && trafficOk;
         app.frame.replay=true; app.now+=1000; UpdateOverlays(); trafficOk=!IsWindowVisible(traffic.window) && trafficOk;
         app.frame=savedFrame; app.session=savedSession; traffic.place=savedPlace; traffic.traffic=savedTraffic; app.hidden=savedHidden; app.preview=true; Fit(traffic); UpdateOverlays();
         report<<"Traffic: faster cars behind with their gap, boxes and bar, transparent, gap and count settings, visibility: "<<(trafficOk?"PASS":"FAIL")<<"\n"; allOk=trafficOk && allOk;
@@ -2280,12 +2534,45 @@ int RunDiagnostics(bool fontsOnly=false) {
         adjust.adjust.was=true; app.frame.time+=.5; app.frame.dials[AbsDial]=1; app.now+=500; UpdateOverlays();
         adjustOk=IsWindowVisible(adjust.window) && text(adjust,L"1") && text(adjust,L"was 3") && adjustOk;
         app.now+=3100; UpdateOverlays(); adjustOk=!IsWindowVisible(adjust.window) && adjustOk;
-        // In place of the Relative, then of the Standings with the time left; each back after 3 s.
+        // Preserve the driver row and gaps instead of replacing the Relative.
+        auto& alert=First(RaceAlertsKind); const auto oldPlace=alert.place;
+        alert.place.enabled=true; app.frame.pit=false;
+        app.watch.group="GTP"; app.watch.remaining=2; app.watch.passed=true;
+        InvalidateModel(); UpdateOverlays();
+        adjustOk=text(relative,L"Still 2 GTP") && Export(relative.window,L"build\\qa\\relative-group.bmp") && adjustOk;
+        // Even a legacy instance with GroupInfo enabled must stay hidden for a faster group.
+        alert.alerts[FasterGroup]=true; UpdateOverlays();
+        bool raceOk=!IsWindowVisible(alert.window) && RaceNotice(alert).type<0;
+        app.watch.slowMetres=180; UpdateOverlays();
+        raceOk=text(relative,L"SLOW · 180 m") && text(alert,L"SLOW · 180 m") && Export(alert.window,L"build\\qa\\race-alerts-slow.bmp") && raceOk;
+        relative.alerts[SlowAhead]=false; alert.alerts={false,false,true}; UpdateOverlays();
+        raceOk=text(relative,L"Still 2 GTP") && text(alert,L"SLOW · 180 m") && raceOk;
+        app.watch.slowMetres=-1; UpdateOverlays();
+        raceOk=!IsWindowVisible(alert.window) && text(relative,L"Still 2 GTP") && raceOk;
+        alert.alerts.fill(true); relative.alerts.fill(true); app.watch={};
+        app.watch.behind={"7",-.2,app.frame.time+3};
+        UpdateOverlays();
+        raceOk=text(relative,L"Behind #7 · Gained 0.2 s") && text(alert,L"GAINED IN TRAFFIC") && text(alert,L"Behind #7 · 0.2 s") && raceOk;
+        app.watch.ahead={"14",.4,app.frame.time+4}; UpdateOverlays();
+        raceOk=text(relative,L"Ahead #14 · Lost 0.4 s") && text(alert,L"Ahead #14 · Lost 0.4 s") &&
+            text(alert,L"Behind #7 · Gained 0.2 s") && Export(alert.window,L"build\\qa\\race-alerts-after.bmp") && raceOk;
+        app.watch.behind.showUntil=app.frame.time; UpdateOverlays();
+        raceOk=text(alert,L"LOST IN TRAFFIC") && text(alert,L"Ahead #14 · 0.4 s") && raceOk;
+        app.watch.ahead.showUntil=app.frame.time; UpdateOverlays();
+        raceOk=!IsWindowVisible(alert.window) && raceOk;
+        app.watch.slowMetres=20; app.stale=true; UpdateOverlays();
+        raceOk=!IsWindowVisible(alert.window) && raceOk;
+        report<<"Race Alerts: live priority, slow only, same text, exit and stale data: "<<(raceOk?"PASS":"FAIL")<<"\n";
+        allOk=raceOk && allOk;
+        app.watch={}; alert.place=oldPlace;
+        adjustOk=text(relative,L"NO DATA") && adjustOk;
+        app.stale=false;
+        // In your row, then in place of the Standings with the time left.
         adjust.adjust.replace=RelativeKind; app.frame.time+=1; app.frame.dials[AntiRollFrontDial]=5; app.now+=100; UpdateOverlays();
-        adjustOk=!IsWindowVisible(adjust.window) && text(relative,L"ARB front") && adjustOk;
+        adjustOk=!IsWindowVisible(adjust.window) && text(relative,L"ARB front 5") && adjustOk;
         adjustOk=Export(relative.window,L"build\\qa\\adjustments-relative.bmp") && adjustOk;
         adjust.adjust.replace=StandingsKind; adjust.adjust.timer=true; app.frame.time+=1; app.frame.dials[AntiRollFrontDial]=6; app.now+=100; UpdateOverlays();
-        adjustOk=text(standings,L"ARB front") && !text(relative,L"ARB front") && adjustOk;
+        adjustOk=text(standings,L"ARB front") && !text(relative,L"ARB front 5") && adjustOk;
         adjustOk=Export(standings.window,L"build\\qa\\adjustments-standings.bmp") && adjustOk;
         app.now+=3100; UpdateOverlays(); adjustOk=!text(standings,L"ARB front") && adjustOk;
         Save(); Load(); adjustOk=adjust.adjust.replace==StandingsKind && adjust.adjust.timer && adjust.adjust.was && adjustOk;
@@ -2321,7 +2608,7 @@ int RunDiagnostics(bool fontsOnly=false) {
             const int x=a.left+MulDiv(19,GetDpiForWindow(w),96), y=(a.top+a.bottom)/2, target=(b.top+b.bottom)/2+(to>from?3:-3); // On the grip.
             SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
             for(int step=1;step<=4;++step) SendMessageW(w,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(x,y+(target-y)*step/4));
-            SendMessageW(w,WM_LBUTTONUP,0,MAKELPARAM(x,target));
+            SendMessageW(w,WM_LBUTTONUP,0,MAKELPARAM(x,target)); PumpFor(450);
             return true;
         };
         auto rowOf=[&](const std::wstring& title) { auto* list=rowList(); if(list) for(size_t i=0;i<list->Rows().size();++i) if(list->Rows()[i].title==title) return static_cast<int>(i); return -1; };
@@ -2366,11 +2653,14 @@ int RunDiagnostics(bool fontsOnly=false) {
         Session s; s.trackId=353; s.trackName="limerock 2019 gp"; s.trackConfig="Grand Prix"; s.trackMeters=2400;
         std::vector<double> times(240); for(int i=0;i<240;++i) times[i]=i*.25+std::sin(i*.1);
         const auto file=std::filesystem::path(app.config).parent_path()/L"pace"/L"v1"/L"diagnostics.txt";
-        bool paceOk=WritePaceFile(file,s,61.5,times,"formulavee formulavee2",0); // A car path with a space, as iRacing has them.
+        const int savedWetness=app.frame.trackWetness; app.frame.trackWetness=1;
+        bool paceOk=WritePaceFile(file,s,61.5,times,"formulavee formulavee2",1); // A car path with a space, as iRacing has them.
         double lap=0; std::vector<double> back;
         paceOk=ReadPaceFile(file,s,240,lap,back) && lap==61.5 && back.size()==times.size() && std::abs(back[100]-times[100])<1e-6 && paceOk;
         auto longer=s; longer.trackMeters=2500; auto renamed=s; renamed.trackConfig="Chicane";
         paceOk=!ReadPaceFile(file,longer,240,lap,back) && !ReadPaceFile(file,renamed,240,lap,back) && !ReadPaceFile(file,s,250,lap,back) && paceOk;
+        app.frame.trackWetness=4; paceOk=!ReadPaceFile(file,s,240,lap,back) && paceOk;
+        app.frame.trackWetness=savedWetness;
         std::error_code error; std::filesystem::remove(file,error);
         report<<"Stored class laps: written and read back, other track length, layout or resolution refused: "<<(paceOk?"PASS":"FAIL")<<"\n"; allOk=paceOk && allOk;
     }
@@ -2566,11 +2856,11 @@ int RunTickBenchmark() {
     // fetching assets or timing initial SVG parsing as part of a connected refresh.
     bool mapPrepared=false; std::error_code mapError;
     if(std::filesystem::exists(TrackMapCache()/L"353"/L"source.txt",mapError)) {
-        const std::atomic_bool cancelled=false; auto loaded=trackmap::Load(*trackmap::FindSource(353),TrackMapCache(),cancelled);
+        const std::atomic_bool cancelled=false; auto loaded=trackmap::Load(*trackmap::FindSource(353,"limerock 2019 gp"),TrackMapCache(),cancelled);
         if(loaded.map) {
             app.session.trackId=353; app.session.trackName="limerock 2019 gp";
             trackMap.task.Cancel(); trackMap.identity="353:limerock2019gp"; trackMap.id=353;
-            trackMap.geometry=std::move(loaded.map.geometry); trackMap.ready=trackMap.cached=true; ++trackMap.revision; mapPrepared=true;
+            trackMap.track=loaded.track; trackMap.geometry=std::move(loaded.map.geometry); trackMap.ready=trackMap.cached=true; ++trackMap.revision; mapPrepared=true;
         }
     }
     Frame frame=DemoFrame(0); frame.player=7; frame.session=0; frame.state=4; frame.pit=false; frame.timeLeft=3600; frame.cars={};

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DragMotion.h"
 #include "UiTheme.h"
 
 #include <algorithm>
@@ -35,9 +36,10 @@
 // dragging it, clicking its track or the arrow keys send kSlider with the row's slider the new value.
 //
 // Rows that share a dragGroup can be put in another order by dragging one by the grip at its left, six dots, up or
-// down: a line shows where it goes, and on release the parent gets kMoved with NotifiedRow() the dragged row and
-// DropRow() the row whose place it takes. A row of the group that is not draggable has no grip and stays put as
-// others pass it; its text still lines up with theirs.
+// down: it follows the mouse and the others slide aside. Once released and settled in the gap the parent gets kMoved
+// with NotifiedRow() the dragged row and DropRow() the row whose place it takes; Esc puts it back. Meanwhile the
+// controls in expanded rows are hidden, ExpansionRect() is empty, and the list draws a picture of them. A row of the group that is not draggable has no grip; its
+// text still lines up with theirs.
 // Row icon buttons, the same on every page (Segoe Fluent Icons / Segoe MDL2 Assets).
 namespace Glyph
 {
@@ -163,6 +165,9 @@ public:
     void SetRows(std::vector<Row> rows)
     {
         if (rows == rows_) return;
+        // Other rows than the ones being dragged: that drag is over.
+        if (dragging_ && !std::equal(rows.begin(), rows.end(), rows_.begin(), rows_.end(), [](const Row& a, const Row& b)
+            { return a.title == b.title && a.dragGroup == b.dragGroup && a.header == b.header && a.expandHeight == b.expandHeight; })) EndDrag();
         rows_ = std::move(rows);
         if (focused_ >= static_cast<int>(rows_.size())) focused_ = -1;
         hover_ = {};
@@ -171,9 +176,10 @@ public:
         NotifyLayout();
     }
 
-    // Client rectangle of a row's expanded area; empty when the row is collapsed.
+    // Client rectangle of a row's expanded area; empty when the row is collapsed, and while a row is dragged.
     RECT ExpansionRect(int index) const
     {
+        if (dragging_) return {};
         const auto layouts = Compute();
         if (index < 0 || index >= static_cast<int>(layouts.size())) return {};
         RECT rect = layouts[static_cast<size_t>(index)].expansion;
@@ -390,8 +396,10 @@ private:
             inCard = true;
             layout.bounds = {0, y, right, y + height};
             const int lineHeight = LineHeight(row);
+            // The expanded area starts below the title, right of the grip and the icon.
+            const int textLeft = Scale(14 + row.indent) + (row.dragGroup ? Scale(20) : 0) + (row.showIcon ? Scale(32) : 0);
             if (row.expandHeight > 0)
-                layout.expansion = {Scale(14), y + lineHeight, right - Scale(14), y + height - Scale(10)};
+                layout.expansion = {textLeft, y + lineHeight, right - Scale(14), y + height - Scale(10)};
             int x = right - Scale(12);
             const int middle = y + lineHeight / 2;
             // A row with only a text button (Add, Reset) has it at the far right.
@@ -532,7 +540,7 @@ private:
             const auto& layout = layouts[index];
             if (row.header || !PtInRect(&layout.bounds, point)) continue;
             // The expanded area belongs to the parent's controls.
-            if (PtInRect(&layout.expansion, point)) return {};
+            if (row.expandHeight > 0 && point.y >= layout.expansion.top) return {};
             for (size_t button = 0; button < layout.iconButtons.size(); ++button)
                 if (PtInRect(&layout.iconButtons[button], point)) return {static_cast<int>(index), PartKind::IconButton, static_cast<int>(button)};
             if (PtInRect(&layout.grip, point)) return {static_cast<int>(index), PartKind::Grip};
@@ -666,11 +674,12 @@ private:
         DeleteObject(brush);
     }
 
-    void PaintRow(HDC dc, size_t index, const Layout& base, bool focused)
+    // offset: how far the row is from its place while rows are dragged; lifted: it is the dragged one.
+    void PaintRow(HDC dc, size_t index, const Layout& base, bool focused, int offset = 0, bool lifted = false)
     {
         const auto& row = rows_[index];
         auto layout = base;
-        const auto shift = [this](RECT& rect) { OffsetRect(&rect, 0, -scroll_); };
+        const auto shift = [this, offset](RECT& rect) { OffsetRect(&rect, 0, offset - scroll_); };
         shift(layout.bounds); shift(layout.text); shift(layout.toggle); shift(layout.button); shift(layout.pill); shift(layout.icon); shift(layout.grip);
         shift(layout.expansion);
         for (auto& rect : layout.iconButtons) shift(rect);
@@ -698,7 +707,7 @@ private:
         if (!layout.lastInCard) outline.bottom += radius;
         HRGN clip = CreateRectRgn(layout.bounds.left, layout.bounds.top, layout.bounds.right + 1, layout.bounds.bottom);
         SelectClipRgn(dc, clip);
-        FillRounded(dc, outline, radius, fill, border);
+        FillRounded(dc, outline, radius, fill, lifted ? UiTheme::Colors.accent : border);
         if (!layout.firstInCard)
         {
             const RECT line{layout.bounds.left + Scale(14), layout.bounds.top, layout.bounds.right - Scale(14), layout.bounds.top + 1};
@@ -706,7 +715,7 @@ private:
         }
         if (row.expandHeight > 0)
         {
-            const RECT line{layout.expansion.left, layout.expansion.top, layout.expansion.right, layout.expansion.top + 1};
+            const RECT line{layout.bounds.left + Scale(14), layout.expansion.top, layout.expansion.right, layout.expansion.top + 1};
             FillRect(dc, line, UiTheme::Colors.divider);
         }
         if (focused)
@@ -886,25 +895,142 @@ private:
         }
         const bool hasFocus = GetFocus() == window_;
         const auto layouts = Compute();
-        for (size_t index = 0; index < rows_.size(); ++index)
+        if (dragging_) PaintDragging(dc, layouts, client);
+        else for (size_t index = 0; index < rows_.size(); ++index)
         {
             const auto& bounds = layouts[index].bounds;
             if (bounds.bottom - scroll_ < 0 || bounds.top - scroll_ > client.bottom) continue;
             PaintRow(dc, index, layouts[index], hasFocus && static_cast<int>(index) == focused_);
-        }
-        if (dragging_ && dropRow_ >= 0 && dropRow_ != dragRow_)
-        {
-            // A line where the dragged row goes: above the row it replaces going up, below it going down.
-            const auto& bounds = layouts[static_cast<size_t>(dropRow_)].bounds;
-            const int y = (dropRow_ < dragRow_ ? bounds.top : bounds.top + LineHeight(rows_[static_cast<size_t>(dropRow_)])) - scroll_;
-            const RECT line{bounds.left + Scale(8), y - Scale(1), bounds.right - Scale(8), y + Scale(2)};
-            FillRect(dc, line, UiTheme::Colors.accent);
         }
         SelectObject(dc, oldFont);
         BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
         SelectObject(dc, oldBitmap);
         DeleteObject(bitmap);
         DeleteDC(dc);
+    }
+
+    // Every row where it is right now, the dragged one last and above the others.
+    void PaintDragging(HDC dc, std::vector<Layout> layouts, const RECT& client)
+    {
+        const size_t dragged = static_cast<size_t>(dragRow_);
+        size_t first = dragged, last = dragged;
+        while (!layouts[first].firstInCard) --first;
+        while (!layouts[last].lastInCard) ++last;
+        const RECT card{layouts[first].bounds.left, layouts[first].bounds.top - scroll_, layouts[last].bounds.right, layouts[last].bounds.bottom - scroll_};
+        FillRect(dc, card, UiTheme::Background); // Seen in the gap.
+        const auto paint = [&](size_t index)
+        {
+            const int offset = static_cast<int>(std::lround(offsets_[index]));
+            const auto& layout = layouts[index];
+            if (layout.bounds.bottom + offset - scroll_ < 0 || layout.bounds.top + offset - scroll_ > client.bottom) return;
+            PaintRow(dc, index, layout, false, offset, index == dragged);
+            if (const auto picture = pictures_.find(index); picture != pictures_.end())
+                picture->second.Draw(dc, layout.expansion.left, layout.expansion.top + 1 + offset - scroll_);
+        };
+        for (size_t index = first; index <= last; ++index) layouts[index].firstInCard = layouts[index].lastInCard = index == dragged;
+        for (size_t index = 0; index < rows_.size(); ++index) if (index != dragged) paint(index);
+        // The card keeps its rounded outline as rows slide past its ends.
+        const int radius = Scale(10);
+        const HRGN outside = CreateRectRgn(card.left, card.top, card.right, card.bottom);
+        const HRGN inside = CreateRoundRectRgn(card.left, card.top, card.right + 1, card.bottom + 1, radius, radius);
+        CombineRgn(outside, outside, inside, RGN_DIFF);
+        FillRgn(dc, outside, UiTheme::BackgroundBrush());
+        DeleteObject(inside);
+        DeleteObject(outside);
+        const HPEN pen = CreatePen(PS_SOLID, 1, UiTheme::Colors.border);
+        const auto oldPen = SelectObject(dc, pen);
+        const auto oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        RoundRect(dc, card.left, card.top, card.right, card.bottom, radius, radius);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
+        paint(dragged);
+    }
+
+    void BeginDrag()
+    {
+        pictures_.clear();
+        for (size_t index = 0; index < rows_.size(); ++index)
+            if (RECT area = ExpansionRect(static_cast<int>(index)); !IsRectEmpty(&area))
+            {
+                ++area.top; // Below the divider.
+                pictures_.emplace(index, DragMotion::Picture(window_, area));
+            }
+        offsets_.assign(rows_.size(), 0);
+        dragging_ = true; settling_ = commit_ = false; dropRow_ = dragRow_;
+        SetCapture(window_);
+        clock_.Start();
+        SetTimer(window_, DragMotion::Timer, DragMotion::Interval, nullptr);
+        NotifyLayout();
+        InvalidateRect(window_, nullptr, FALSE);
+    }
+    // The row was let go: it slides to its new place, or back.
+    void Settle(bool commit)
+    {
+        settling_ = true; commit_ = commit; pressed_ = {};
+        if (!commit) dropRow_ = dragRow_;
+        if (GetCapture() == window_) ReleaseCapture();
+    }
+    void EndDrag()
+    {
+        KillTimer(window_, DragMotion::Timer);
+        dragging_ = settling_ = false; dragRow_ = dropRow_ = -1; pressed_ = {};
+        offsets_.clear(); pictures_.clear();
+        if (GetCapture() == window_) ReleaseCapture();
+        InvalidateRect(window_, nullptr, FALSE);
+    }
+    // One step of the drag: scrolls near the edges, finds the drop row and moves every row on.
+    void StepDrag()
+    {
+        if (!settling_)
+        {
+            RECT client{};
+            GetClientRect(window_, &client);
+            if (dragMouse_ < Scale(16)) ScrollTo(scroll_ - Scale(8));
+            else if (dragMouse_ > client.bottom - Scale(16)) ScrollTo(scroll_ + Scale(8));
+            dropRow_ = DropTarget(dragMouse_);
+        }
+        const auto layouts = Compute();
+        const auto height = [&](int index) { const auto& bounds = layouts[static_cast<size_t>(index)].bounds; return bounds.bottom - bounds.top; };
+        std::vector<double> targets(rows_.size());
+        // The rows it passed make room for it; it goes to the far end of them.
+        for (int index = std::min(dragRow_, dropRow_); index <= std::max(dragRow_, dropRow_); ++index)
+        {
+            if (index == dragRow_) continue;
+            const int direction = index < dragRow_ ? 1 : -1;
+            targets[static_cast<size_t>(index)] = direction * height(dragRow_);
+            targets[static_cast<size_t>(dragRow_)] -= direction * height(index);
+        }
+        const size_t dragged = static_cast<size_t>(dragRow_);
+        const double share = clock_.Share();
+        bool moved = false;
+        for (size_t index = 0; index < rows_.size(); ++index)
+            if (index != dragged || settling_) moved = DragMotion::Approach(offsets_[index], targets[index], share) || moved;
+        if (!settling_)
+        {
+            // Under the mouse, within its group.
+            size_t first = dragged, last = dragged;
+            for (size_t index = 0; index < rows_.size(); ++index)
+                if (rows_[index].dragGroup == rows_[dragged].dragGroup) { first = std::min(first, index); last = std::max(last, index); }
+            const double offset = std::clamp<double>(dragMouse_ + scroll_ - dragGrab_, layouts[first].bounds.top - layouts[dragged].bounds.top,
+                layouts[last].bounds.bottom - layouts[dragged].bounds.bottom);
+            moved = offset != offsets_[dragged] || moved;
+            offsets_[dragged] = offset;
+        }
+        if (moved) { InvalidateRect(window_, nullptr, FALSE); return; }
+        if (!settling_) return;
+        const int from = dragRow_, to = dropRow_;
+        const bool commit = commit_ && to != from;
+        EndDrag();
+        const HWND window = window_;
+        if (commit)
+        {
+            dropRow_ = to; focused_ = to;
+            Notify(kMoved, from); // May close the page, and this list with it.
+            if (!IsWindow(window)) return;
+            dropRow_ = -1;
+        }
+        NotifyLayout(); // The controls show again.
     }
 
     bool Draggable(int index) const
@@ -994,8 +1120,13 @@ private:
         case WM_MOUSEWHEEL:
             ScrollTo(scroll_ - GET_WHEEL_DELTA_WPARAM(wParam) * Scale(48) / WHEEL_DELTA);
             return 0;
+        case WM_TIMER:
+            if (wParam != DragMotion::Timer) break;
+            if (dragging_) StepDrag();
+            return 0;
         case WM_MOUSEMOVE:
         {
+            if (settling_) return 0;
             if (sliding_ >= 0)
             {
                 if (sliding_ < static_cast<int>(rows_.size())) SetSlider(sliding_, SliderValue(sliding_, GET_X_LPARAM(lParam)));
@@ -1004,18 +1135,9 @@ private:
             if (dragRow_ >= 0 && (wParam & MK_LBUTTON))
             {
                 const int y = GET_Y_LPARAM(lParam);
-                if (!dragging_ && std::abs(y - dragStart_) >= Scale(5)) { dragging_ = true; SetCapture(window_); }
-                if (dragging_)
-                {
-                    // Near the edges the list scrolls along.
-                    RECT client{};
-                    GetClientRect(window_, &client);
-                    if (y < Scale(16)) ScrollTo(scroll_ - Scale(12));
-                    else if (y > client.bottom - Scale(16)) ScrollTo(scroll_ + Scale(12));
-                    const int target = DropTarget(y);
-                    if (target != dropRow_) { dropRow_ = target; InvalidateRect(window_, nullptr, FALSE); }
-                    return 0;
-                }
+                dragMouse_ = y;
+                if (!dragging_ && std::abs(y - dragStart_) >= Scale(5)) BeginDrag();
+                if (dragging_) return 0; // The timer moves the rows.
             }
             const auto part = HitTest({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
             if (!(part == hover_))
@@ -1047,13 +1169,14 @@ private:
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK:
         {
+            if (dragging_) return 0; // Still settling, a moment.
             // Hit-test before taking focus: the first focus scrolls the focused row into view,
             // which would otherwise move another row under the mouse.
             pressed_ = HitTest({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
             if (pressed_.row >= 0) focused_ = pressed_.row;
             // Pressing a row's grip starts a drag once the mouse moves.
             dragRow_ = pressed_.kind == PartKind::Grip && Draggable(pressed_.row) ? pressed_.row : -1;
-            dragStart_ = GET_Y_LPARAM(lParam); dragging_ = false; dropRow_ = -1;
+            dragStart_ = GET_Y_LPARAM(lParam); dragGrab_ = dragStart_ + scroll_; dropRow_ = -1;
             SetFocus(window_);
             // A slider follows the mouse from the press on, until it is released.
             if (pressed_.kind == PartKind::Slider)
@@ -1075,12 +1198,10 @@ private:
             }
             if (dragging_)
             {
-                const int from = dragRow_, to = dropRow_;
-                dragging_ = false; dragRow_ = -1; pressed_ = {};
-                ReleaseCapture();
-                InvalidateRect(window_, nullptr, FALSE);
-                if (to >= 0 && to != from) { dropRow_ = to; focused_ = to; Notify(kMoved, from); }
-                dropRow_ = -1;
+                if (settling_) return 0;
+                dragMouse_ = GET_Y_LPARAM(lParam);
+                dropRow_ = DropTarget(dragMouse_);
+                Settle(true);
                 return 0;
             }
             dragRow_ = -1;
@@ -1093,11 +1214,16 @@ private:
         }
         case WM_CAPTURECHANGED:
             if (sliding_ >= 0 && reinterpret_cast<HWND>(lParam) != window_) { sliding_ = -1; InvalidateRect(window_, nullptr, FALSE); }
-            if (dragging_ && reinterpret_cast<HWND>(lParam) != window_) { dragging_ = false; dragRow_ = -1; dropRow_ = -1; InvalidateRect(window_, nullptr, FALSE); }
+            if (dragging_ && !settling_ && reinterpret_cast<HWND>(lParam) != window_) Settle(false);
             return 0;
         case WM_GETDLGCODE:
-            return DLGC_WANTARROWS;
+            return dragging_ ? DLGC_WANTALLKEYS : DLGC_WANTARROWS;
         case WM_KEYDOWN:
+            if (dragging_)
+            {
+                if (wParam == VK_ESCAPE && !settling_) Settle(false);
+                return 0;
+            }
             switch (wParam)
             {
             case VK_UP: MoveFocus(-1); return 0;
@@ -1181,10 +1307,14 @@ private:
     Part pressed_{};
     int notifiedRow_{-1};
     int notifiedIconButton_{-1};
-    // Dragging: the row picked up, where the press started, whether it moved far enough to drag, and its drop row.
+    // Dragging: the row picked up, where the press started (in the window and in the content), the mouse now, whether
+    // it moved far enough to drag, whether it was let go and slides to its place, for good or back, and its drop row.
     int dragRow_{-1};
-    int dragStart_{};
-    bool dragging_{};
+    int dragStart_{}, dragGrab_{}, dragMouse_{};
+    bool dragging_{}, settling_{}, commit_{};
+    std::vector<double> offsets_; // How far each row is from its place.
+    std::map<size_t, DragMotion::Picture> pictures_; // Of the controls in expanded rows.
+    DragMotion::Clock clock_;
     int dropRow_{-1};
     // The row whose slider follows the mouse, -1 when none.
     int sliding_{-1};

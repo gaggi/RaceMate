@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(RaceMate VERSION 0.5.2 LANGUAGES CXX RC)
+project(RaceMate VERSION 0.6.0 LANGUAGES CXX RC)
 # Releases are looked up at github.com/<owner>/<repository>/releases/latest.
 set(RACEMATE_GITHUB_OWNER "gaggi" CACHE STRING "RaceMate GitHub owner")
 set(RACEMATE_GITHUB_REPOSITORY "RaceMate" CACHE STRING "RaceMate GitHub repository")
@@ -9,7 +9,7 @@ set(RACEMATE_DEFINITIONS UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN RACEMATE_
 set(RACEMATE_UPDATE_SOURCES src/update/UpdateChecker.cpp src/update/JsonLite.cpp)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-add_library(racemate_core src/Core.cpp src/Prediction.cpp src/RaceControl.cpp src/TrackMap.cpp src/PitStop.cpp src/SectorTiming.cpp src/PassingTimes.cpp)
+add_library(racemate_core src/Core.cpp src/Prediction.cpp src/RaceControl.cpp src/TrackMap.cpp src/PitStop.cpp src/SectorTiming.cpp src/PassingTimes.cpp src/TrafficWatch.cpp)
 target_include_directories(racemate_core PUBLIC src)
 add_executable(RaceMate WIN32 src/main.cpp src/Telemetry.cpp src/TrackMapLoader.cpp ${RACEMATE_UPDATE_SOURCES} resources/app.rc)
 target_link_libraries(RaceMate PRIVATE racemate_core comctl32 comdlg32 uxtheme shell32 shlwapi gdi32 gdiplus msimg32 user32 advapi32 winhttp bcrypt hid)

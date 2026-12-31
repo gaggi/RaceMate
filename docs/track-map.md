@@ -1,10 +1,11 @@
 # Track Map
 
-Optional [sectors and mini-sectors](sector-timing.md) colour the full track width by the latest completed splits of your car (or the car watched live): green personal best, purple best observed in the car's class this session, yellow slower. Enable **Show sectors** to reveal its options.
-
 [Documentation](README.md) · [Overlay reference](overlays.md) · [Simulator validation](track-map-validation.md)
 
-Track Map is experimental and starts disabled. Enable it under **Overlays**, then click **Track Map** in the list. Under **Display → Map type**, choose the official track shape or a schematic layout based on lap position.
+> [!NOTE]
+> The official map is experimental. Markers can drift in some corners because the drawing is schematic; see [the limits](#projection-and-experimental-limits).
+
+Track Map starts disabled. Enable it under **Overlays**, then click **Track Map** in the list. Under **Display → Map type**, choose the official track shape or a schematic layout based on lap position.
 
 ## Choose a layout
 
@@ -16,17 +17,30 @@ Track Map is experimental and starts disabled. Enable it under **Overlays**, the
 
 Circle and Line work on every track without preparing SVG geometry. The Line layout suits wide 21:9 and 32:9 monitor arrangements. These are alternative displays, not fallback geometry substituted for an unsupported official Map.
 
-![Official Lime Rock Grand Prix map with corner labels and sample cars](images/track-map.png)
+<p align="center">
+  <img src="images/track-map.png" alt="Official Lime Rock Grand Prix map with corner labels and sample cars" width="440"><br>
+  <sub>Map layout with optional official corner names and numbers enabled. Sample car positions are rendered by RaceMate.</sub>
+</p>
 
-*Map layout with optional official corner names and numbers enabled. Sample car positions are rendered by RaceMate.*
+<p align="center">
+  <img src="images/track-map-circle.png" alt="Circle layout with cars distributed by lap position" width="280">
+</p>
 
-![Circle layout with cars distributed by lap position](images/track-map-circle.png)
+<p align="center">
+  <img src="images/track-map-line.png" alt="Wide Line layout with lap-position markers" width="820">
+</p>
 
-![Wide Line layout with lap-position markers](images/track-map-line.png)
+### Colour the track by sector
+
+Optional [sectors and mini-sectors](sector-timing.md) colour the full track width by the latest completed splits of your car (or the car watched live): green personal best, purple best observed in the car's class this session, yellow slower. Enable **Show sectors** to reveal its options.
 
 ## Identity and downloads
 
-**Track detection** uses iRacing's exact **TrackID** and checks it against the internal **TrackName**. The official Map index contains **424 layouts**. Unknown layouts stay empty. Circle and Line remain available.
+**Track detection** builds the official iRacing map path from the session's **TrackID** and internal **TrackName**. New layouts following iRacing's naming conventions work without updating RaceMate. For example, ID `596` and `roadamerica 2026 full` give `tracks_roadamerica/596-roadamerica-2026-full`.
+
+RaceMate checks the matching cache first. Some tracks have a year in the parent folder, such as `tracks_limerock_2019`. Older Daytona layouts (26–29) use `tracks_daytona_2011`. Nürburgring layouts use separate GP, Nordschleife and Combined folders. The ID and layout stay the same for every lookup.
+
+If the session has no valid ID or name, RaceMate waits for them. If iRacing has no usable map at either path, try **Retry** or choose **Overlays → Track Map → Map type → Circle** or **Line**. Both work without an SVG.
 
 RaceMate downloads assets directly from iRacing's public asset server on a worker thread. A login is not required. The important layers are:
 
@@ -60,7 +74,7 @@ Under **Marker labels**, choose **Number**, **Class** or **Overall** to show car
 
 With **Pit lane** enabled, pit markers sit on the drawn pit lane beside their lap position; otherwise they sit on the circuit. This is an approximate placement, not a measured position along the physical pit lane.
 
-Cars are drawn from the back of the race to the front, with each marker and its text together, so a leader can cover the car behind. The focused car is drawn last. Invalid positions, spectators and the pace car are omitted.
+With numbers enabled, **Reduce overlapping labels** starts on. Crowded markers shrink to dots. The class rivals one position ahead and behind are drawn above the other cars. Switch it off for numbered markers drawn from the back of the race to the front. The focused car is drawn last. Invalid positions, spectators and the pace car are omitted.
 
 The PIT ring uses the [pit exit model](fuel-and-pit-strategy.md#pit-exit-estimate) for **your car**, even if the map follows another reference car.
 
@@ -80,25 +94,40 @@ The PIT ring uses the [pit exit model](fuel-and-pit-strategy.md#pit-exit-estimat
 
 **Surroundings** and **Background and frame** are different controls: one is an official drawing layer, the other the overlay panel itself. Surroundings and other configurations are off by default. The panel, pit-lane drawing and start/finish marking default to on.
 
-![Track map rendered without its panel over a checkerboard transparency preview](images/track-map-transparent.png)
-
-*The checkerboard is a diagnostic backdrop that makes transparency visible. It is not drawn over the simulator.*
+<p align="center">
+  <img src="images/track-map-transparent.png" alt="Track map rendered without its panel over a checkerboard transparency preview" width="440"><br>
+  <sub>The checkerboard is a diagnostic backdrop that makes transparency visible. It is not drawn over the simulator.</sub>
+</p>
 
 Turning **Background and frame** off hides captions, the frame, header/footer and projection details while preserving their choices for the framed mode. The independent layer controls do not alter the prepared position path.
 
 ## North
 
+Turn on **North up** to point the map north. RaceMate takes the direction from iRacing and checks it once per track while your car stands in its pit box. **Map data › North** shows the source; **Measure again** repeats the check.
+
+<details>
+<summary><b>How RaceMate finds north</b></summary>
+
 iRacing draws some maps turned to fit the screen. **North up** turns them back, and the wind arrow uses the same north while you watch another car live, where iRacing reports no heading. North comes from the session info: iRacing's `TrackNorthOffset` plus three quarter turns, which fits most tracks to within a degree.
 
 Where it does not (Lime Rock is a quarter turn off), your car settles it: when it sits in its pit stall, it stands along the pit lane, so its compass heading (`YawNorth`) against the drawn pit lane beside the stall gives the map's turn exactly, also for pit boxes behind a bend. Without a pit drawing, the track beside the stall is used. A result more than 2° from the session info replaces it. It is stored per track, for all its layouts, in `measured.ini` in the map cache, and nothing is measured on that track again. (Earlier versions kept it in `north.ini`; its entries move over once.) **Map data › North** shows where the current north comes from; **Measure again** forgets it, and the next time in the pit box measures anew.
 
+</details>
+
 ## Start/finish
+
+Some drawings place the start line somewhere other than iRacing does. RaceMate measures the real lap start and driving direction once per layout, within about one lap. **Map data › Start/finish** shows the result; **Measure again** repeats it.
+
+<details>
+<summary><b>How RaceMate finds the lap start</b></summary>
 
 Some drawings place the start line where iRacing does not start the lap. On COTA it lies about 5 % of a lap before iRacing's line, so every car appeared that far ahead. Where iRacing starts the lap is therefore measured once per layout: while you drive on track, RaceMate collects your car's compass heading (`YawNorth`) in 500 parts of the lap and finds the shift at which the drawing's direction of travel, turned by one common angle, lines up with it. North does not need to be known for this.
 
 The same lap checks the driving direction taken from the arrow in `start-finish.svg`. If the drawing fits your car's headings clearly better the other way around, or the SVG has no readable arrow, the measured direction replaces it, and car markers and the direction arrow follow it. It is stored per layout in the `[Direction]` section of `measured.ini`; **Measure again** forgets it together with the start. A lap start that was measured with the old direction is discarded and measured again.
 
 The result is used only when nearly the whole lap is covered, the headings agree with the drawing and no other shift fits nearly as well. A track that looks alike half a lap on, such as an oval, therefore keeps the drawn line. Until it is settled, which takes about one lap, the drawn line counts. It is stored per layout in `measured.ini` in the map cache, and nothing more is measured on that layout. **Map data › Start/finish** shows the shift; **Measure again** forgets it and measures on the next lap. The drawn start/finish marking stays where iRacing drew it.
+
+</details>
 
 ## Corner labels
 
@@ -117,3 +146,7 @@ If start/finish cannot be resolved, RaceMate reports an error. If direction cann
 RaceMate caches the static map for each overlay and size, then blends markers into a copy at each refresh. Lowering the default **20 Hz** refresh rate reduces map drawing work. Telemetry and sector timing continue independently.
 
 Use the [validation checklist](track-map-validation.md) to report alignment problems, and consult [third-party notices](third-party.md) for asset provenance.
+
+---
+
+← [Fuel and pit strategy](fuel-and-pit-strategy.md) · [All guides](README.md) · [Sector timing](sector-timing.md) →

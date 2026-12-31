@@ -137,6 +137,7 @@ bool Telemetry::Read(Frame& f, Session& s) {
     next.declaredWet=Value(WeatherDeclaredWet,0)!=0; next.skies=static_cast<int>(Value(Skies,-1));
     next.precipitation=Value(Precipitation,std::numeric_limits<double>::quiet_NaN()); next.humidity=Value(RelativeHumidity,std::numeric_limits<double>::quiet_NaN());
     next.fog=Value(FogLevel,std::numeric_limits<double>::quiet_NaN());
+    next.pitMenuKnown=Value(PitSvFlags,-1)>=0 && Value(PitSvFuel,-1)>=0;
     next.pitSvFlags=static_cast<unsigned>(Value(PitSvFlags,0)); next.pitSvFuel=Value(PitSvFuel,0); next.pitRepair=Value(PitRepairLeft,0);
     // In-car adjustments, in Dial order; each car has only some.
     constexpr Var dials[]={dcBrakeBias,dcABS,dcTractionControl,dcTractionControl2,dcThrottleShape,dcFuelMixture,dcEngineBraking,

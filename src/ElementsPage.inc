@@ -1,16 +1,15 @@
 // Pages that list what an overlay shows: Fuel Calculator and Weather choose a layout,
 // switch and order modules (the fuel consumption module expands to its values) and set
-// header and footer. Pit Assist shares the bands and explains when and how it shows; the Side by Side and the
-// Radar have no bands, only their layout, when they show and what is on them.
+// header and footer. Other pages share the window controls and add their own settings.
 class ElementsPage : public PageWindow {
 public:
     explicit ElementsPage(Overlay& o) : PageWindow(ui.heading,ui.text), o_(o) {}
 private:
-    enum class Key { None, Window, Layout, Rounded, Module, Band, Info, SetupChanges, PitStrip, Countdown, SideCar, SideApart, RadarBackground, RadarRange, RadarShows, RadarDistances, TrafficBackground, TrafficCars, TrafficGapKey, TrafficFaster,
+    enum class Key { None, Window, Layout, Rounded, RaceAlert, Module, Band, Info, SetupChanges, PitStrip, Countdown, SideCar, SideApart, RadarBackground, RadarRange, RadarShows, RadarDistances, TrafficBackground, TrafficCars, TrafficGapKey, TrafficFaster,
         AdjustPlace, AdjustTime, AdjustWas, AdjustTimer, AdjustGroup, AdjustSample, CoverPicture, CoverFit, CoverWidth, CoverHeight, CoverPictureSize,
         LapCount, LapGap, LapStint, LapBest, LapSectors, LapReferenceKey, LapShowReference, LapColumnHeadings,
         LampEnabled, WheelspinSensitivity, WheelspinThreshold, LampMode, LampDim, LampHold, LampLayout, LampColor, LampBackground };
-    static constexpr int ListId=100, FuelRowEditId=200, WindPartEditId=210, HumidityEditId=212, HistoryPartEditId=213, CautionEditId=220, TargetRefuelEditId=221, ClassLeaderEditId=222, SlotEditId=230, HeaderRow=1000, FooterRow=1001, NameRow=1002;
+    static constexpr int ListId=100, FuelRowEditId=200, WindPartEditId=210, HumidityEditId=212, HistoryPartEditId=213, CautionEditId=220, TargetRefuelEditId=221, ClassLeaderEditId=222, HeaderRow=1000, FooterRow=1001, NameRow=1002;
 
     void OnCreate() override {
         list_.Create(Instance(),Handle(),ListId,HeadingFont(),TextFont());
@@ -37,8 +36,8 @@ private:
         std::vector<RowList::Row> rows; keys_.clear(); ids_.clear();
         auto push=[&](RowList::Row row,Key key,int id=-1) { rows.push_back(std::move(row)); keys_.push_back(key); ids_.push_back(id); };
         auto header=[&](const wchar_t* title) { RowList::Row row; row.header=true; row.title=title; push(std::move(row),Key::None); };
-        auto info=[&](const wchar_t* title,const wchar_t* detail,const wchar_t* pill=L"",RowList::Tone tone=RowList::Tone::Neutral) {
-            RowList::Row row; row.title=title; row.detail=detail; row.pill=pill; row.pillTone=tone; push(std::move(row),Key::Info);
+        auto status=[&](const wchar_t* title,const wchar_t* detail) {
+            RowList::Row row; row.title=title; row.detail=detail; push(std::move(row),Key::Info);
         };
         // Removing it comes last, whichever kind's rows come before.
         auto done=[&] { header(L"Overlay"); push(RemoveOverlayRow(),Key::Window,WindowRemove); list_.SetRows(std::move(rows)); };
@@ -46,7 +45,7 @@ private:
             header(L"Header and footer");
             for(int id:{HeaderRow,FooterRow}) {
                 RowList::Row row=BandRow(o_,id==FooterRow); const bool open=expanded_==id;
-                row.iconButtons={open?Glyph::Collapse:Glyph::Expand}; row.expandHeight=open?BandEditorHeight:0;
+                row.iconButtons={open?Glyph::Collapse:Glyph::Expand}; row.expandHeight=open?BandEditorHeight(o_,id==FooterRow):0;
                 push(std::move(row),Key::Band,id);
             }
         };
@@ -54,6 +53,11 @@ private:
         push(OverlayNameRow(o_,expanded_==NameRow),Key::Window,WindowName);
         push(ShowsRow(o_),Key::Window,WindowShows);
         header(L"Window"); for(auto& [item,row]:WindowRows(o_)) push(std::move(row),Key::Window,item);
+        if(o_.kind==RaceAlertsKind) {
+            header(L"Race alerts");
+            for(int i=0;i<AlertCount;++i) if(SupportsRaceAlert(o_.kind,i)) push(RaceAlertRow(o_,i),Key::RaceAlert,i);
+            done(); return;
+        }
         if(o_.kind==IndicatorsKind) {
             const auto& i=o_.indicators;
             header(L"Driving indicators");
@@ -64,6 +68,9 @@ private:
             slip.detail=L"Estimated loss of grip under power from motion and RPM";
             push(std::move(slip),Key::LampEnabled,1);
             if(i.slip) {
+                std::wstring gears;
+                for(int gear=1;gear<=10;++gear) if(app.frame.indicators.learnedGears&(1u<<gear)) gears+=(gears.empty()?L"":L", ")+std::to_wstring(gear);
+                status(L"Learned gears",gears.empty()?L"Waiting for steady driving":gears.c_str());
                 RowList::Row sensitivity; sensitivity.title=L"Wheelspin sensitivity";
                 constexpr const wchar_t* levels[]={L"Low",L"Normal",L"High"};
                 static_assert(std::size(levels)==std::size(SpinPresets) && std::size(levels)==SpinCustom);
@@ -78,7 +85,7 @@ private:
                     push(std::move(threshold),Key::WheelspinThreshold);
                 }
             }
-            if(!i.abs && !i.slip) info(L"Both indicators are off",L"Turn on ABS or SLIP to see the overlay.");
+            if(!i.abs && !i.slip) status(L"Both indicators are off",L"Turn on ABS or SLIP to see the overlay.");
             RowList::Row mode; mode.title=L"Visibility"; mode.choices={L"Only when active",L"Always visible"}; mode.choice=i.always;
             mode.detail=L"While driving with telemetry available";
             push(std::move(mode),Key::LampMode);
@@ -107,8 +114,8 @@ private:
         }
         if(o_.kind==AdjustmentsKind) {
             const auto& a=o_.adjust;
-            header(L"Where it shows");
-            RowList::Row place; place.title=a.replace<0?L"Its own window":L"In place of the "+std::wstring(Titles[a.replace]); place.button=L"Choose...";
+            header(L"Placement and duration");
+            RowList::Row place; place.title=a.replace<0?L"Its own window":a.replace==RelativeKind?L"In your Relative row":L"In place of the "+std::wstring(Titles[a.replace]); place.button=L"Choose...";
             place.detail=a.replace<0?L"Placed and sized like the other overlays; hidden until you change a dial."
                 :L"Every shown "+std::wstring(Titles[a.replace])+L" shows it instead for a moment, at its size, on the dial's color.";
             push(std::move(place),Key::AdjustPlace);
@@ -125,7 +132,6 @@ private:
             RowList::Row timer; timer.title=L"Countdown bar"; timer.toggle=a.timer?1:0;
             timer.detail=L"A bar along the bottom that shrinks until the overlay hides.";
             push(std::move(timer),Key::AdjustTimer);
-            info(L"Steps",L"Under the value, once the lowest and highest steps of the dial have been seen in this car");
             header(L"Dials");
             const wchar_t* members[]={L"Brake bias, ABS, peak brake bias",L"TC 1 to 4",L"Anti-roll bars, weight jackers, differential",
                 L"Throttle map, fuel mixture, engine braking, power, boost",L"MGU-K deploy mode and fixed, regen gain"};
@@ -146,7 +152,7 @@ private:
             count.detail=L"The closest ones, one box each.";
             push(std::move(count),Key::TrafficCars);
             auto rounded=RoundedRow(o_); rounded.muted=!t.background; rounded.toggleEnabled=t.background; push(std::move(rounded),Key::Rounded);
-            header(L"When it shows");
+            header(L"Traffic filters");
             RowList::Row gap; gap.title=L"Gap behind"; gap.choices={L"1 s",L"2 s",L"3 s",L"5 s"};
             gap.choice=static_cast<int>(std::find(std::begin(TrafficGaps),std::end(TrafficGaps),t.gap)-std::begin(TrafficGaps));
             gap.detail=L"Shows while a car is this close behind you";
@@ -154,9 +160,6 @@ private:
             RowList::Row faster; faster.title=L"Faster classes only"; faster.toggle=t.fasterOnly?1:0;
             faster.detail=L"Their estimated lap at least 2 % quicker than your class's. Off: every car behind you.";
             push(std::move(faster),Key::TrafficFaster);
-            header(L"Colors");
-            info(L"Box",L"The car's class colour; it pulses within 1.5 s",L"Class");
-            info(L"Bar",L"Fills as the car closes in, from green to red",L"Green to red");
             done(); return;
         }
         if(o_.kind==RadarKind) {
@@ -169,18 +172,13 @@ private:
             range.detail=L"Ahead and behind; guides every "+Format(r.range/4.0,r.range%4?1:0)+L" m";
             push(std::move(range),Key::RadarRange);
             auto rounded=RoundedRow(o_); rounded.muted=!r.background; rounded.toggleEnabled=r.background; push(std::move(rounded),Key::Rounded);
-            header(L"When it shows");
+            header(L"On the radar");
             RowList::Row shows; shows.title=L"While you drive"; shows.choices={L"Cars near",L"Always"}; shows.choice=r.always?1:0;
             shows.detail=r.always?L"Also without cars in range":L"Until 2 s after the last car left the range";
             push(std::move(shows),Key::RadarShows);
-            header(L"On the radar");
             RowList::Row distances; distances.title=L"Distances"; distances.toggle=r.distances?1:0;
             distances.detail=L"Bumper to bumper, to the nearest car ahead and behind, also on the lanes beside yours.";
             push(std::move(distances),Key::RadarDistances);
-            info(L"Lanes",L"Estimated: iRacing reports cars along the lap only. Beside you the spotter tells the side; a car keeps it 3 s.");
-            header(L"Colors");
-            info(L"Cars",L"In their class color; yours outlined",L"Class");
-            info(L"Spotter",L"Where it reports cars beside you",L"Red",RowList::Tone::Warning);
             done(); return;
         }
         if(o_.kind==LapTimesKind) {
@@ -213,8 +211,6 @@ private:
             stint.detail=L"Of the counted laps since you last left the pits"; push(std::move(stint),Key::LapStint);
             RowList::Row best; best.title=L"Best lap"; best.toggle=l.best?1:0;
             best.detail=L"Your fastest counted lap of the session, in purple"; push(std::move(best),Key::LapBest);
-            header(L"Which laps count");
-            info(L"Whole laps at racing speed",L"Pit laps, laps under a full-course caution and laps with a reset, a tow or a replay are listed in grey and left out.");
             bands(); done(); return;
         }
         if(o_.kind==StreamCoverKind) {
@@ -234,9 +230,9 @@ private:
             size(L"Width",c.width,CoverMinWidth,CoverMaxWidth,Key::CoverWidth);
             size(L"Height",c.height,CoverMinHeight,CoverMaxHeight,Key::CoverHeight);
             if(!c.image.empty()) { RowList::Row own; own.title=L"Aspect ratio"; own.detail=L"Height to the picture's proportions at this width"; own.button=L"Match"; push(std::move(own),Key::CoverPictureSize); }
-            header(L"When it shows");
-            info(L"On the garage screen",L"While the setup screen is open, and while overlays are moved or previewed.");
-            info(L"In OBS",L"Add its Spout2 source over your game capture, then place and size it there to cover the setup.");
+            header(L"Status");
+            status(L"Cover source",c.image.empty()?L"RaceMate logo":o_.coverFallback?L"Image unavailable · RaceMate logo":o_.coverBitmap?L"Picture loaded":L"Waiting for preview");
+            status(L"Spout output",app.obsPaused?L"Paused":!o_.place.spout?L"Off":o_.spout?o_.spout->Status().c_str():L"Waiting for garage or preview");
             done(); return;
         }
         if(o_.kind==SideWarningKind) {
@@ -245,26 +241,16 @@ private:
             apart.detail=o_.sideApart==100?L"Of the screen width: at its edges":L"Of the screen width, centred on it";
             push(std::move(apart),Key::SideApart);
             push(RoundedRow(o_),Key::Rounded);
-            info(L"Placement",L"Drag either bar up or down, or onto another monitor; they stay centred on the one under the mouse. Size and opacity under Window.");
-            header(L"When it shows");
-            info(L"A car beside you",L"While you drive and iRacing's spotter reports a car on that side. Both bars show while overlays are moved.");
             header(L"On the bars");
             RowList::Row car; car.title=L"Show car position"; car.toggle=o_.sideCar?1:0;
             car.detail=L"A block at its place along your car, higher when it is ahead; the bar spans 7 m either way.";
             push(std::move(car),Key::SideCar);
-            header(L"Colors");
-            info(L"One car beside you",L"The whole bar",L"Red",RowList::Tone::Warning);
-            info(L"Two cars on one side",L"Two stripes",L"Red",RowList::Tone::Warning);
-            info(L"Where the car is",L"The block on the bar",L"Amber");
             done(); return;
         }
         if(o_.kind==PitLimiterKind) {
             header(L"Style");
             push(RoundedRow(o_),Key::Rounded);
             bands();
-            header(L"When it shows");
-            info(L"On pit approach and in the pit lane",L"Only while you drive your own car, not while spotting or in replays.");
-            info(L"After pit exit",L"With the limiter still on it flashes TURN OFF PIT LIMITER until you switch it off; with the limiter off it hides at pit exit.");
             header(L"In the pit lane");
             RowList::Row strip; strip.title=L"Pit lane progress"; strip.toggle=o_.pitStrip?1:0;
             strip.detail=L"Entry, your box and exit with your car on the way: where to brake for the speed limit and for your box, and when the limiter can go off.";
@@ -275,11 +261,6 @@ private:
             RowList::Row setup; setup.title=L"Setup changes"; setup.toggle=o_.setupChanges?1:0;
             setup.detail=L"Lists brake bias, ABS, TC and other in-car adjustments that no longer match the loaded setup, as long as you're in the pit lane.";
             push(std::move(setup),Key::SetupChanges);
-            header(L"Colors");
-            info(L"Limiter on",L"PIT LIMITER ACTIVE",L"Green",RowList::Tone::Active);
-            info(L"Limiter off",L"PIT LIMITER NOT ACTIVE",L"Red",RowList::Tone::Warning);
-            info(L"Limiter on after pit exit",L"TURN OFF PIT LIMITER",L"Flashing red",RowList::Tone::Warning);
-            info(L"Status unknown",L"iRacing doesn't report the limiter",L"Gray");
             done(); return;
         }
         header(L"Style");
@@ -303,7 +284,8 @@ private:
             if(Strip() && !InStrip(o_.kind,id)) row.pill=L"Panel only";
             // Same column for every row's button: the expand arrow or an empty slot.
             const bool open=expanded_==id;
-            row.iconButtons={Expandable(id)?(open?Glyph::Collapse:Glyph::Expand):wchar_t{0}}; row.expandHeight=Expandable(id) && open?(id==FiguresModule?120:48):0;
+            row.iconButtons={Expandable(id)?(open?Glyph::Collapse:Glyph::Expand):wchar_t{0}}; row.expandHeight=0;
+            if(Expandable(id) && open) row.expandHeight=RowEditors::ChecksHeight(Fuel()?(id==FiguresModule?FuelMetricCount:1):(id==TemperatureModule?1:2));
             if(movable) row.dragGroup=1; // Reordered by dragging its grip.
             push(std::move(row),Key::Module,id);
         };
@@ -313,10 +295,6 @@ private:
         if(!Options().empty()) header(L"Display");
         for(int id:Options()) module(id,false);
         bands();
-        if(Fuel()) {
-            header(L"Learning");
-            info(L"Which laps count",L"Whole laps at racing speed: caution laps, pit and out laps, refuels and the first partial lap never count. The consumption chosen in Settings, the 10-lap average unless changed, drives range, pit window, refuel and targets.");
-        }
         done();
     }
     // A picture file for the Stream Cover; the cover takes its proportions at its width.
@@ -350,14 +328,14 @@ private:
         const int row=ExpandedRow(); if(row<0) return;
         syncing_=true; editors_.Begin(row);
         if(expanded_==NameRow) WindowNameEditor(editors_,o_);
-        else if(expanded_==HeaderRow || expanded_==FooterRow) BandEditors(editors_,o_,expanded_==FooterRow,SlotEditId);
+        else if(expanded_==HeaderRow || expanded_==FooterRow) BandEditors(editors_,o_,expanded_==FooterRow);
         else if(Fuel() && expanded_==HistoryModule) editors_.Check(CautionEditId,FuelModules[CautionMarks].title,o_.fuel.display[CautionMarks],0,10,360);
         else if(Fuel() && expanded_==TargetRow) editors_.Check(TargetRefuelEditId,FuelModules[TargetRefuel].title,o_.fuel.display[TargetRefuel],0,10,360);
         else if(Fuel() && (expanded_==LeaderDistanceModule || expanded_==OwnLapsModule)) editors_.Check(ClassLeaderEditId,FuelModules[ClassLeaderOption].title,o_.fuel.display[ClassLeaderOption],0,10,360);
-        else if(Fuel()) for(int i=0;i<FuelMetricCount;++i) editors_.Check(FuelRowEditId+i,FuelFigures[i].title,o_.fuel.figures[i],(i%2)*260,4+(i/2)*28,250);
+        else if(Fuel()) for(int i=0;i<FuelMetricCount;++i) editors_.Check(FuelRowEditId+i,FuelFigures[i].title,o_.fuel.figures[i],0,RowEditors::CheckY(i),360);
         else if(expanded_==TemperatureModule) editors_.Check(HumidityEditId,L"Show humidity",o_.weather.display[TemperatureHumidity],0,10,360);
-        else if(expanded_==TemperatureHistoryModule) for(int i=0;i<2;++i) editors_.Check(HistoryPartEditId+i,i?L"Humidity line":L"Air temperature line",o_.weather.display[HistoryAir+i],i*200,10,190);
-        else for(int i=0;i<2;++i) editors_.Check(WindPartEditId+i,WeatherModules[WindRose+i].title,o_.weather.display[WindRose+i],i*200,10,190);
+        else if(expanded_==TemperatureHistoryModule) for(int i=0;i<2;++i) editors_.Check(HistoryPartEditId+i,i?L"Humidity line":L"Air temperature line",o_.weather.display[HistoryAir+i],0,RowEditors::CheckY(i),360);
+        else for(int i=0;i<2;++i) editors_.Check(WindPartEditId+i,WeatherModules[WindRose+i].title,o_.weather.display[WindRose+i],0,RowEditors::CheckY(i),360);
         syncing_=false; editors_.Position();
     }
     void Expand(int id) {
@@ -366,11 +344,14 @@ private:
         if(const int row=ExpandedRow(); row>=0) list_.ScrollIntoView(row);
     }
     void Changed() { SettingChanged(); Refresh(); }
-    bool OnCommand(int id,int code,HWND) override {
+    bool OnCommand(int id,int code,HWND control) override {
         if(id==PageRefreshId) { Refresh(); return true; }
         if(id==WindowNameEditId) { if(!syncing_ && WindowNameCommand(o_,editors_,code)) Refresh(); return true; }
-        if(id>=SlotEditId && id<SlotEditId+SlotCount) {
-            if(!syncing_ && code==CBN_SELCHANGE) { ApplyBandEditor(editors_,o_,expanded_==FooterRow,id,SlotEditId); Changed(); }
+        if(IsBandId(id)) {
+            if(syncing_) return true;
+            int focus=0; const auto change=BandCommand(editors_,o_,expanded_==FooterRow,id,code,reinterpret_cast<LPARAM>(control),Handle(),focus);
+            if(change!=BandChange::None) Changed();
+            if(change==BandChange::Layout) { BuildEditors(); if(const HWND next=editors_.Get(focus)) SetFocus(next); }
             return true;
         }
         if(id==CautionEditId || id==TargetRefuelEditId || id==ClassLeaderEditId) {
@@ -402,6 +383,7 @@ private:
             if(element==WindowName) { if(glyph==Glyph::Expand || glyph==Glyph::Collapse || code==RowList::kActivated) Expand(NameRow); }
             else { WindowCommand(o_,element,code,on,picked,[this](const std::vector<std::wstring>& items,int checked){ return ChooseFromMenu(items,checked); }); Refresh(); }
             break;
+        case Key::RaceAlert: SetRaceAlert(o_,element,code,on); Refresh(); break;
         case Key::Module:
             if(code==RowList::kMoved) { if(MoveToPlace(Order(),element,ids_[list_.DropRow()])) { Refresh(); BuildEditors(); } }
             else if(code==RowList::kToggled) { Shown(element)=on; Changed(); }
@@ -424,7 +406,7 @@ private:
             break;
         case Key::AdjustPlace:
             if(pressed) {
-                std::vector<std::wstring> items{L"Its own window"}; for(int kind:AdjustmentTargets) items.push_back(L"In place of the "+std::wstring(Titles[kind]));
+                std::vector<std::wstring> items{L"Its own window"}; for(int kind:AdjustmentTargets) items.push_back(kind==RelativeKind?L"In your Relative row":L"In place of the "+std::wstring(Titles[kind]));
                 const int current=o_.adjust.replace<0?0:static_cast<int>(std::find(std::begin(AdjustmentTargets),std::end(AdjustmentTargets),o_.adjust.replace)-std::begin(AdjustmentTargets))+1;
                 const int choice=ChooseFromMenu(items,current);
                 if(choice>=0) { o_.adjust.replace=choice?AdjustmentTargets[choice-1]:-1; Changed(); }

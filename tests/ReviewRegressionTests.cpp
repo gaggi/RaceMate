@@ -11,6 +11,18 @@ static_assert(SessionFlag::Caution==0x4000u && SessionFlag::CautionWaving==0x800
 void Require(bool, const char*);
 
 void ReviewRegressionTests() {
+    {
+        Session s; s.key="continuity"; Frame f; f.player=0; f.fuelKnown=f.connected=f.onTrack=true;
+        FuelCalculator fuel; LapTimes laps;
+        for(int t=0;t<=305;++t) {
+            if(t>210 && t<250) continue;
+            f.time=t; f.tick=t*60; f.lapCompleted=t/100; f.fuel=49-t*.03+(t>=250?1:0);
+            f.cars[0].surface=t==210?0:3;
+            fuel.Update(s,f); laps.Update(s,f);
+        }
+        Require(fuel.Plan(f).samples==1,"missed refill cannot enter fuel average");
+        Require(!laps.Summary().laps.back().counted && laps.Summary().laps.back().invalid,"offtrack lap excluded from best");
+    }
     const auto malformed = ParseSession(
         "SessionInfo:\n Sessions:\n - SessionNum: invalid\n   SessionType: Race\n"
         "DriverInfo:\n DriverCarIdx: invalid\n Drivers:\n"

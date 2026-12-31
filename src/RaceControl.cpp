@@ -37,6 +37,17 @@ void EventRecorder::AddIncidentPoints(const Session& s,const Frame& f) {
         if(incidents>=0) previous.incidents=incidents;
     }
 }
+bool EventRecorder::Bookmark(const Session& s,const Frame& f) {
+    if(!f.connected || key_!=s.key || session_!=f.session || View(f)==ViewMode::Replay || !std::isfinite(f.time)) return false;
+    const int who=View(f)==ViewMode::InCar?f.player:f.camera;
+    for(const auto& d:s.drivers) if(d.index==who && who>=0 && who<MaxCars && !d.spectator && !d.paceCar) {
+        const double pct=f.cars[who].pct;
+        Add(s,f,d,EventType::Bookmark,f.time,pct>=0 && pct<1 && s.trackMeters>0?
+            "Marked at "+std::to_string(std::lround(pct*s.trackMeters))+" m":"Manual bookmark");
+        return true;
+    }
+    return false;
+}
 void EventRecorder::Update(const Session& s,const Frame& f) {
     if(!f.connected) { for(auto& sample:samples_) sample.seen=false; time_=-1; passes_.clear(); return; }
     if(key_!=s.key || session_!=f.session) { Reset(); key_=s.key; session_=f.session; }

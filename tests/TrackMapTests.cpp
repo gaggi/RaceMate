@@ -1,5 +1,6 @@
 #include "Core.h"
 #include "TrackMapLoader.h"
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -109,14 +110,36 @@ void PitLaneTests() {
     const auto angled=Prepare(Svg(Band),Svg(Stripe+Arrow),Svg("<rect x=\"60\" y=\"24\" width=\"80\" height=\"2\" transform=\"rotate(10 100 25)\"/>"));
     Require(angled && std::abs(angled.geometry.PitHeading(0)-(pi/2+10*pi/180))<.02,"a pit lane drawn at an angle gives that angle");
 }
+struct LayoutFixture { int id; const char* slug; const char* folder; };
+constexpr LayoutFixture layouts[]={
+#include "TrackMapSources.inc"
+};
+void SourceTests() {
+    for(const auto& row:layouts) {
+        std::string name=row.slug;
+        std::replace(name.begin(),name.end(),'-',' ');
+        const auto candidate=FindSource(row.id,name);
+        if(!candidate || (candidate->folder!=row.folder && candidate->alternate!=row.folder))
+            throw std::runtime_error("Missing official map candidate for "+std::to_string(row.id)+" "+name);
+    }
+    const auto future=FindSource(90001,"NewTrack\\2029  GP");
+    Require(future && future->folder=="/public/track-maps/tracks_newtrack/90001-newtrack-2029-gp" &&
+            future->alternate=="/public/track-maps/tracks_newtrack_2029/90001-newtrack-2029-gp","unlisted layout and year-specific alternative");
+    Require(!FindSource(-1,"track") && !FindSource(0,"track") && !FindSource(99,"") && !FindSource(99,"  ") &&
+            !FindSource(99,"../track") && !FindSource(99,"track?x") && !FindSource(99,"https://other") &&
+            !FindSource(99,std::string(129,'x')),"invalid identity cannot create a path");
+    Require(FindSource(596,"roadamerica bend")->folder=="/public/track-maps/tracks_roadamerica/596-roadamerica-bend",
+            "mismatched input cannot substitute another ID or another layout");
+}
 void UnitTests() {
+    SourceTests();
     LabelTests();
     PitLaneTests();
     BridgeTests();
     const auto session=rm::ParseSession("WeekendInfo:\n TrackID: 353\n TrackName: limerock 2019 gp\n TrackConfigName: Grand Prix\n",0);
     Require(session.trackId==353 && session.trackName=="limerock 2019 gp" && session.trackConfig=="Grand Prix","layout identity parsed from WeekendInfo");
-    Require(FindSource(353,session.trackName) && FindSource(166,"okayama full") && FindSource(167,"okayama short"),"known exact layout sources");
-    Require(!FindSource(353,"limerock 2019 chicanes") && !FindSource(999999) && !FindSource(-1),"wrong and unknown layouts never pick another map");
+    const auto source=FindSource(session.trackId,session.trackName);
+    Require(source && TrackFolder(source->alternate)=="limerock_2019","Lime Rock has a year-specific map folder");
     auto map=Prepare(Svg(Band),Svg(Stripe+Arrow));
     if(!map) throw std::runtime_error(map.error);
     auto& g=map.geometry;
@@ -193,25 +216,23 @@ void UnitTests() {
         const auto stepped=Prepare(Svg(Band),Svg(Stripe+"<path d=\"M135 45H105V35L80 50L105 65V55H135l-0.1,0c2.8,0,5-2.2,5-5S137.8,45,135,45Z\"/>"));
         Require(stepped && stepped.geometry.direction==-1,"a tiny back-step at the shaft's end does not turn the arrow around");
     }
-    Require(TrackFolder(448)=="indianapolis" && TrackFolder(253)==TrackFolder(249) && TrackFolder(999999).empty(),"layouts know their track by its CDN folder");
-    const auto* source=FindSource(353);
     const std::atomic_bool cancelled=true;
     Require(!Load(*source,"unused-cache",cancelled).map,"cancelled loads perform no work");
     const auto cache=std::filesystem::temp_directory_path()/("racemate-map-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const auto directory=cache/"353";
     std::filesystem::create_directories(directory);
-    { std::ofstream(directory/"source.txt",std::ios::binary)<<source->folder<<"\n"; std::ofstream(directory/"active.svg",std::ios::binary)<<Svg(Band); std::ofstream(directory/"start-finish.svg",std::ios::binary)<<Svg(Stripe+Arrow);
+    { std::ofstream(directory/"source.txt",std::ios::binary)<<source->alternate<<"\n"; std::ofstream(directory/"active.svg",std::ios::binary)<<Svg(Band); std::ofstream(directory/"start-finish.svg",std::ios::binary)<<Svg(Stripe+Arrow);
       // Already asked once for the background and other configurations, which this layout does not have.
-      std::ofstream(directory/"layers-attempt.txt",std::ios::binary)<<source->folder<<"\n"; }
+      std::ofstream(directory/"layers-attempt.txt",std::ios::binary)<<source->alternate<<"\n"; }
     const std::atomic_bool running=false;
     const auto cached=Load(*source,cache,running);
-    Require(cached.map && cached.fromCache && cached.cached,"valid identity-tagged cache loads without a network call");
+    Require(cached.map && cached.fromCache && cached.cached && cached.track=="limerock_2019","valid identity-tagged cache loads without a network call");
     { std::ofstream(directory/"turns.svg",std::ios::binary)<<Svg("<text x=\"20\" y=\"30\">1</text><text x=\"40\" y=\"50\">Bend</text>"); }
     const auto labeled=Load(*source,cache,running,true);
     Require(labeled.fromCache && labeled.map && labeled.map.geometry.labels.size()==2,"cached corner labels load without network");
     Require(Load(*source,cache,running).map.geometry.labels.empty(),"disabled labels do not parse the optional text layer");
     std::filesystem::remove(directory/"turns.svg");
-    { std::ofstream(directory/"turns-attempt.txt",std::ios::binary)<<source->folder<<"\n"; }
+    { std::ofstream(directory/"turns-attempt.txt",std::ios::binary)<<source->alternate<<"\n"; }
     const auto missingLabels=Load(*source,cache,running,true);
     Require(missingLabels.fromCache && missingLabels.map && missingLabels.map.geometry.labels.empty(),"negative cache keeps geometry available without repeated failed downloads");
     std::error_code error; std::filesystem::remove_all(cache,error);
@@ -229,8 +250,11 @@ int AssetCheck(const std::filesystem::path& directory) {
 int main(int argc,char** argv) {
     try {
         if(argc==3 && std::string(argv[1])=="--assets") return AssetCheck(argv[2]);
-        if(argc==4 && std::string(argv[1])=="--load") {
-            const auto* source=FindSource(std::stoi(argv[2])); Require(source!=nullptr,"known source required");
+        if((argc==4 || argc==5) && std::string(argv[1])=="--load") {
+            const int id=std::stoi(argv[2]);
+            std::string name=argc==5?argv[4]:"";
+            if(argc==4) for(const auto& row:layouts) if(row.id==id) name=row.slug;
+            const auto source=FindSource(id,name); Require(source.has_value(),"valid ID and internal name required");
             const std::atomic_bool cancelled=false; auto result=Load(*source,argv[3],cancelled);
             if(!result.map) throw std::runtime_error(result.map.error);
             std::cout<<"fromCache="<<result.fromCache<<" cached="<<result.cached<<" direction="<<result.map.geometry.direction<<"\n";

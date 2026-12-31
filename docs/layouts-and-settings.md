@@ -40,9 +40,10 @@ An exported layout stores the name of each override. If the family is missing on
 
 ## Automatic layouts
 
-![Layout list with independent arrangements and activation conditions](images/layouts.png)
-
-*Each layout has its own overlays and activation condition.*
+<p align="center">
+  <img src="images/layouts.png" alt="Layout list with independent arrangements and activation conditions" width="820"><br>
+  <sub>Each layout has its own overlays and activation condition.</sub>
+</p>
 
 A layout owns its overlays, their names, placement, size, opacity, refresh rates and content settings. Two Relatives in different layouts can look completely different. Click a layout in the list to open it: its overlays follow below it, and its page shows **Active when**, **Session**, **Preview**, **Reset positions**, **Export** and **Remove layout**. The layout you edit does not determine which layouts run.
 
@@ -78,7 +79,17 @@ Opening an overlay's page shows it on screen with a red editing frame. If it wou
 
 Each layout has its own **Preview** / **Stop preview** on its page. Several layouts can be previewed independently, including layouts whose conditions do not currently match. Sample previews use a yellow **Preview** badge; the green **Active** badge is reserved for matching layouts using real SIM data. Previews remain on screen and never publish sample images to OBS. Live telemetry continues throughout. If a previewed layout becomes live, its live data takes priority; stopping its preview does not hide its live overlays.
 
-**Move** in the status bar lets you arrange the currently displayed overlays. While you drag one, its edges and centre lines snap to those of the other overlays and of the screen within 8 px, shown by a magenta guide line; otherwise the corner it grows from snaps to a 10 px grid counted from the corner of the screen. Hold **Alt** while dragging to place it freely. **Settings → Snap to grid while moving** (expand it for the grid size, 2–100 px) and **Snap to other overlays** switch these off. Any layout can be removed, including Default and the last remaining layout. An empty layout list remains empty after restarting; no fallback layout is recreated. The original Default layout initially retains older settings, but its name gives it no special activation behavior.
+### Moving overlays
+
+**Move** in the status bar lets you drag the overlays on screen.
+
+- **Snap to other overlays:** edges and centre lines catch those of other overlays and the screen within 8 px, shown by a magenta line.
+- **Snap to grid:** otherwise the overlay follows a 10 px grid.
+- Hold <kbd>Alt</kbd> while dragging to place it freely. Change both options under **Settings**.
+
+### Removing layouts
+
+Any layout can be removed, including Default and the last remaining layout. An empty layout list remains empty after restarting; no fallback layout is recreated. The original Default layout initially retains older settings, but its name gives it no special activation behavior.
 
 ## Sharing layouts
 
@@ -94,7 +105,22 @@ The bin button removes an added instance and its settings after confirmation. Fo
 
 ## Headers and footers
 
-Relative, Standings, Lap Times, Fuel Calculator, Pit Assist, Weather and Track Map support a header and footer with up to **four metrics each**. They share the same metric list. The first slot is left aligned and the remaining slots are right aligned. Choose **None** for unused slots.
+Relative, Standings, Lap Times, Fuel Calculator, Pit Assist, Weather and Track Map support a header and a footer. Both have a **left side** and a **right side**, each with as many values as you like.
+
+<p align="center">
+  <img src="images/header-settings.png" alt="Header settings with three values on the left side and three on the right side" width="820"><br>
+  <sub>The top of each list is furthest to the left. Here one value does not fit, and the row says so.</sub>
+</p>
+
+Expand **Header** or **Footer** on the overlay's page:
+
+| To… | Do this |
+| --- | --- |
+| Add a value | **Add value** under the side you want, then choose it in the list |
+| Remove one | **✕** beside it |
+| Move it, also to the other side | Drag its six dots; the others make room, and <kbd>Esc</kbd> puts it back. Or focus the dots with <kbd>Tab</kbd> and use the arrow keys |
+
+If the overlay is too narrow for all of them, the values nearest the middle are left out first. The row then says how many are hidden. Layouts from earlier versions keep their values in the same places.
 
 Footers are off by default. Pit Assist also starts without a header. **Settings → Headers on all overlays** switches headers globally; each overlay page also has its own header controls. A transparent Track Map hides its frame, captions, header and footer while retaining their settings.
 
@@ -102,9 +128,10 @@ See the [metric reference](overlays.md#header-and-footer-metrics) for which valu
 
 ## Global settings
 
-![Settings with the default overlay font, startup options and grid size](images/settings.png)
-
-*The sample uses the light theme and Segoe UI. Scroll down for strategy, shortcuts, updates and licences.*
+<p align="center">
+  <img src="images/settings.png" alt="Settings with the theme, default font, startup options and estimate marker" width="820"><br>
+  <sub>The sample uses the light theme and Segoe UI. Scroll down for strategy, shortcuts, updates and licences.</sub>
+</p>
 
 | Setting | Behavior |
 | --- | --- |
@@ -113,6 +140,9 @@ See the [metric reference](overlays.md#header-and-footer-metrics) for which valu
 | Start with Windows | Adds RaceMate to the current user's Windows Run key; administrator rights are not needed |
 | Start minimized | Starts in the tray when the tray icon is available |
 | Headers on all overlays | Changes header visibility across overlays |
+| Mark estimates on all overlays | Off by default. [Adds the optional ≈ marker](#estimate-marker) |
+| Alternating rows | On by default: every other row of Relative, Standings and Lap Times is a little lighter and your own row a stronger blue, in all layouts. Off, Lap Times separates its laps with thin lines |
+| Contrast of alternating rows | How much lighter, a slider from 20 to 300 %, default 100 % |
 | Snap to grid while moving | On by default; **Grid size** below it, a slider from 2 to 100 px, default 10 px |
 | Snap to other overlays | On by default; edges and centre lines line up with other overlays and the screen |
 | Fuel use per lap | Avg 10 by default, Avg 5 or Manual with its own slider; drives range, refuel, pit window and targets, see [Fuel and pit strategy](fuel-and-pit-strategy.md) |
@@ -125,19 +155,58 @@ See the [metric reference](overlays.md#header-and-footer-metrics) for which valu
 
 RaceMate reads telemetry independently of the overlay refresh rates. At 60 telemetry frames per second, a 15 Hz overlay normally updates every fourth frame. Lowering its rate reduces rendering work. If the interface falls behind, it uses the newest available frame. Driving Indicators tracks short pulses separately.
 
+### Estimate marker
+
+**Settings → Overlays → Mark estimates on all overlays** adds `≈` to values such as fallback gaps, projected laps, radar distances and inferred passes in Race Control. It starts off, applies to every layout and changes only the display.
+
+### Race messages
+
+Choose messages under **Overlays → Relative** and **Overlays → Race Alerts**. Each instance saves its own choices with the layout. See [Race Alerts](overlays.md#race-alerts) for examples.
+
+### When telemetry stops
+
+After 750 ms without a new simulator frame while you drive, RaceMate shows **NO DATA** instead of old timing and fuel values, hides the other overlays except Stream Cover and blocks the refuel shortcut. Everything returns with the telemetry.
+
+### Gap diagnostics
+
+A recorder for bug reports about gaps, under **Overlays → Relative → Diagnostics → Gap diagnostics**. It starts off and applies to all layouts.
+
+| Question | Answer |
+| --- | --- |
+| What does it record? | The last five seconds of the closest four cars on either side |
+| When does it save them? | When you set a [bookmark](race-control.md#bookmarks), or when a gap under 10 s changes by at least 0.5 s within 0.2 s |
+| How many? | The latest 16 captures, bookmarks first, with at least five seconds between automatic ones |
+| Where? | `%LOCALAPPDATA%\RaceMate\gap-trace.csv`, written when you leave the car or quit |
+
+> [!IMPORTANT]
+> Each new batch **replaces** the previous file. Turning the option off discards captures not yet written. The file contains timing, positions and car indices, but no driver names.
+
 ## Keyboard shortcuts
 
 | Default | Action |
 | --- | --- |
-| Ctrl + Alt + Shift + E | Move overlays |
-| Ctrl + Alt + Shift + H | Hide/show overlays on your screen |
-| Ctrl + Alt + Shift + S | Open settings |
-| Ctrl + Alt + Shift + Left | Previous Race Control event |
-| Ctrl + Alt + Shift + Right | Next Race Control event |
-| Ctrl + Alt + Shift + O | Pause/resume OBS output |
-| Ctrl + Alt + Shift + F | Set refuel in iRacing's pit menu, see [Refuel shortcut](fuel-and-pit-strategy.md#refuel-shortcut) |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> | Move overlays |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>H</kbd> | Hide/show overlays on your screen |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Open settings |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>←</kbd> | Previous Race Control event |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>→</kbd> | Next Race Control event |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> | Pause/resume OBS output |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> | [Bookmark the current car and time](race-control.md#bookmarks) |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> | Set refuel in iRacing's pit menu, see [Refuel shortcut](fuel-and-pit-strategy.md#refuel-shortcut) |
 
-To change a shortcut, click its button and press a combination containing **Ctrl or Alt**, or an **F key** on its own (F12 excepted), such as F6 for Hide. Pressing a **button on your wheel**, a button box or a gamepad instead assigns that button beside the keys: the shortcut then works from either, and its button reads, for example, `Ctrl+Alt+Shift+F, Button 12`. The button is kept by its device, so it stays assigned after a restart or on another USB port; two devices of the same model share their buttons. Unlike a key shortcut, iRacing still gets the button, so choose one that does nothing there. **Backspace** while waiting turns off keys and button; the reset arrow restores the default keys and removes the button. Shortcuts work in every program, so iRacing no longer receives an F key you assign; the shortcut's row says so. **Esc** cancels; **Backspace** disables it. The reset arrow restores a changed shortcut's default. A conflict appears as **In use**, and the main banner identifies unavailable shortcuts.
+Click a shortcut's button to change it, then:
+
+| Press | Result |
+| --- | --- |
+| A combination with <kbd>Ctrl</kbd> or <kbd>Alt</kbd>, or an <kbd>F</kbd> key except <kbd>F12</kbd> | Becomes the new shortcut |
+| A button on your wheel, button box or gamepad | Works beside the keys, shown for example as `Ctrl+Alt+Shift+F, Button 12` |
+| <kbd>Backspace</kbd> | Turns off keys and button |
+| <kbd>Esc</kbd> | Cancels |
+| The reset arrow | Restores the default keys and removes the button |
+
+- **Keys** are taken from every program, so iRacing no longer receives an F key you assign here.
+- **Wheel buttons** still reach iRacing. Choose one that does nothing there. A button stays assigned after a restart or on another USB port; two devices of the same model share their buttons.
+- A conflict appears as **In use**, and the main banner names the shortcuts that are unavailable.
 
 These shortcuts work while another application has focus. Race Control's own **F**, **Enter** and divider keys are local to that window; see [Race Control](race-control.md).
 
@@ -160,3 +229,7 @@ The INI is an implementation format. Prefer the interface for edits; added overl
 Turn off **Start with Windows** before deleting or moving the executable, then quit using **Exit**. Delete the executable or extracted folder. If you also want to remove preferences, learned pit settings and cached maps, remove `%LOCALAPPDATA%\RaceMate` after making any backup you need.
 
 The startup entry is the `RaceMate` value under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`. The application manages it through **Start with Windows**.
+
+---
+
+← [Overlay reference](overlays.md) · [All guides](README.md) · [Fuel and pit strategy](fuel-and-pit-strategy.md) →

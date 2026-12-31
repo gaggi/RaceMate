@@ -78,6 +78,12 @@ Diagnostics and GUI benchmarks use **`build/qa/settings.ini`**, not personal pre
 
 Keep the command's working directory at the repository root: QA output locations are relative to it.
 
+### Relative and pit strategy checks
+
+The core tests cover small backward movements, session resets, missing timing estimates, faster-class groups, post-pass intervals, slow cars and pit traffic. They also distinguish lapping in both directions from same-lap position changes and pit entries. They also cover invalid laps, fuel sampling interruptions, service overlap, spare fuel and manual bookmarks.
+
+GUI diagnostics exercise three preview buttons on Relative and two on Race Alerts, independent settings, slow-only output, message priority, expiry and telemetry loss. They also check that estimate marks start off and persist when enabled. The gap trace check writes `build/qa/gap-trace.csv` with synthetic jump and bookmark samples separated by a session reset. The [in-car recorder](troubleshooting.md#a-gap-changed-unexpectedly) is independent of the test executable’s `--gap-log` mode.
+
 ## Documentation screenshots
 
 ```powershell
@@ -121,6 +127,17 @@ The tick benchmark writes `build/qa/benchmark.txt`. The live benchmark runs the 
 
 In normal operation RaceMate requests low process priority and EcoQoS. It samples disconnected telemetry about once per second, parses session YAML only after an update, shares analysis results and refreshes overlays at their individual rates. Live telemetry is read when iRacing signals new data, whatever the overlays' rates.
 
+### OBS output hardware test
+
+The normal build and CTest checks require no OBS installation. An additional test needs a working Direct3D 11 GPU:
+
+```powershell
+cmake --build build/x64 --config Release --target RaceMateSpoutTests
+.\build\x64\Release\RaceMateSpoutTests.exe
+```
+
+It verifies the shared-texture transfer and readback, including BGRA/alpha, resizing, simultaneous sources, cleanup and restart. It does not measure OBS latency or prove compatibility with every GPU and OBS setup.
+
 ## Live telemetry inspection
 
 These commands require a running iRacing session, or a TapeMate playback of one:
@@ -135,14 +152,14 @@ These commands require a running iRacing session, or a TapeMate playback of one:
 
 ## Track assets and generated resources
 
-Update the factual Track Map source index with:
+To refresh the optional set of reference paths for the Track Map regression tests, run one of these commands.
 
 ```powershell
 .\tools\UpdateTrackMapIndex.ps1
 .\tools\UpdateTrackMapIndex.ps1 -MetadataPath C:\path\to\iracing-tracks-metadata.json
 ```
 
-Without `-MetadataPath`, the script retrieves the metadata snapshot source online. It validates IDs and official CDN paths, then writes `src/TrackMapSources.inc`. This does not bundle the SVGs or make every indexed layout projectable; real geometry still needs validation.
+Without `-MetadataPath`, the script retrieves the reference metadata online. It writes `tests/TrackMapSources.inc` for the test executable only. The app builds its own paths from telemetry. Adding a fixture is unnecessary for a new layout to work.
 
 Validate a folder containing official map assets with:
 
@@ -162,7 +179,9 @@ This produces `resources/brand-logos.png` and `src/BrandLogos.inc`. Icon-generat
 
 ## Release workflow
 
-The version is declared in `project(RaceMate VERSION ...)` in [CMakeLists.txt](../CMakeLists.txt). Before publishing a release, update that version, validate the change and commit it. A matching pushed `v*` tag triggers the [release workflow](../.github/workflows/release.yml).
+The version is declared in `project(RaceMate VERSION ...)` in [CMakeLists.txt](../CMakeLists.txt). Before publishing a release, update that version, add its notes as `docs/releases/<version>.md`, validate the change and commit it. A matching pushed `v*` tag triggers the [release workflow](../.github/workflows/release.yml).
+
+The workflow creates the GitHub release with an automatic change list. Replace that text with the release notes afterwards; their relative links need absolute GitHub addresses there.
 
 For a version that is ready to publish, set the tag to the matching version.
 

@@ -144,10 +144,31 @@ PitService PlannedService(const Session& s,const Frame& f) {
     service.repair=std::isfinite(f.pitRepair) && f.pitRepair>0?f.pitRepair:0;
     return service;
 }
-bool SimultaneousService(const Session& s) { return Has(s.ruleSet,"IMSA"); }
+bool SimultaneousService(const Session& s) {
+    const auto* d=Find(s,s.player);
+    if(!d) return Has(s.ruleSet,"IMSA");
+    const auto& c=d->className;
+    const bool gt3=Has(c,"GT3") && !Has(c,"CUP") && !Has(d->carName,"CUP");
+    if(Has(s.ruleSet,"DTM")) return gt3;
+    const bool production=gt3 || Has(c,"GT4") || Has(c,"TCR") || Has(d->carName,"M2 RACING") ||
+        (Has(d->carName,"CUP") && Has(d->carName,"992.2"));
+    if(Has(s.ruleSet,"NEC")) return production;
+    return Has(s.ruleSet,"IMSA") && (production || Has(c,"GTP") || Has(c,"LMP2") || Has(c,"LMP3") ||
+        Has(d->carName,"499P") || Has(d->carName,"P217") || Has(d->carName,"P320"));
+}
+int SpareServiceLitres(const Session& s,const Frame& f,double rate,double tireChange) {
+    const auto plan=PlannedService(s,f);
+    if(!f.fuelKnown || !Valid(s.fuelCapacity) || !Valid(rate) || !Valid(tireChange) || !SimultaneousService(s) ||
+       !(plan.fuel>0) || !plan.tires || plan.repair>0 || f.pit) return 0;
+    const double limit=std::min(s.fuelCapacity-f.fuel,ServiceTime({0,plan.tires,0},rate,tireChange,true)*rate);
+    return static_cast<int>(std::floor(std::max(0.,limit-plan.fuel)+1e-6));
+}
 double DefaultTireChange(const Session& s,const Driver& d) {
     // Source: iRacing 2026 Season 4 release notes, per class; other classes are left to the user.
-    if(Has(d.className,"GT3")) return Has(s.ruleSet,"DTM")?7:20;
+    if(Has(d.className,"GT3")) {
+        if(!Has(s.ruleSet,"DTM")) return 20;
+        return Has(d.carName,"488 GT3 EVO") || Has(d.carName,"FORD GT GT3") || Has(d.carName,"MP4-12C")?7.5:7;
+    }
     if(Has(d.className,"GT4")) return 35;
     if(Has(d.className,"TCR")) return 40;
     if(Has(d.className,"GTE") || Has(d.className,"GT1") || Has(d.className,"LMP1")) return 20;
@@ -204,7 +225,15 @@ PitRejoin PredictRejoin(const Session& s,const Frame& f,double loss,double pace,
         if(d.index<0 || d.index>=MaxCars || d.index==f.player || d.paceCar || d.spectator) continue;
         const auto& car=f.cars[d.index];
         if(car.surface<0 || Completed(car)<0 || car.pct<0 || car.pct>=1) continue;
-        const double lead=(Completed(car)+car.pct-progress)*pace; const bool sameClass=d.classId==own->classId;
+        const double delta=Completed(car)+car.pct-progress;
+        double lead=delta*pace;
+        if(profiled) {
+            // Integrate the same curve as the ghost, retaining whole race laps and the sign.
+            const double whole=std::round(progress-r.pct);
+            lead=(Completed(car)-whole)*passes->LapTime(f.player)
+                +passes->Along(f.player,0,car.pct)-passes->Along(f.player,0,r.pct);
+        }
+        const bool sameClass=d.classId==own->classId;
         if(lead>0) { ++r.position; if(sameClass) ++r.classPosition; }
         // Neighbours in the race after the stop: smallest lead ahead and behind.
         auto keep=[&](int& index,double& gap,double seconds) { if(index<0 || seconds<gap) { index=d.index; gap=seconds; } };

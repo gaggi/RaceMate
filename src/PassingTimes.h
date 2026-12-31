@@ -45,6 +45,11 @@ public:
     // The fastest clean lap of a class in this session, to store: its times into the lap per point.
     bool ClassLap(int classId,double& lapTime,std::vector<double>& times) const;
     const std::string& SessionKey() const { return key_; }
+    double AcceptedPosition(int i) const { return i>=0 && i<MaxCars && cars_[i].seen?cars_[i].pct:-1; }
+    unsigned Generation() const { return generation_; }
+    bool Crawling(int car) const {
+        return car>=0 && car<MaxCars && (time_-cars_[car].moved>.3 || (cars_[car].speed>=0 && cars_[car].speed<3));
+    }
     int Points() const { return points_; }
     size_t Memory() const { return (times_.capacity()+profiles_.capacity())*sizeof(double); }
 private:
@@ -57,13 +62,14 @@ private:
     struct Mark { long long point=0; double time=0; };
     struct Car {
         // stood: when it was last seen standing still for 2 s.
-        int slot=-1,classId=0; std::string car,driver; double pct=-1,time=-1,since=-1,moved=-1,stood=-1e9,lapStart=-1,lapTime=0,slow=0; bool seen=false,clean=false;
+        int slot=-1,classId=0; std::string car,driver; double raw=-1,speed=-1,pct=-1,time=-1,since=-1,moved=-1,stood=-1e9,lapStart=-1,lapTime=0,slow=0; bool seen=false,clean=false;
         long long laps=0; std::array<Mark,64> trail{}; int trailEnd=0,trailCount=0;
     };
     std::vector<Car> cars_=std::vector<Car>(MaxCars); // On the heap: with their pace windows about 130 KB.
     std::vector<double> times_; // points_ per observed car, in slot order; only cars that appear get a slot.
     std::vector<double> profiles_; // The same layout: each point's time into the last clean lap.
-    int points_=0,slots_=0;
+    unsigned generation_=0;
+    int points_=0,slots_=0; bool wet_=false,replay_=false;
     std::string key_; int session_=-1; double time_=-1,metres_=0;
     void Forget(Car& c,double time) { c.since=time; c.clean=false; c.trailCount=0; } // Older passes no longer count.
     struct Reference { int classId=0; double lapTime=0; std::vector<double> times; };

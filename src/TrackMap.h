@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,10 +59,10 @@ struct StartFit { double shift=0, agreement=0, runnerUp=0, coverage=0, reversed=
 StartFit FitStart(const Geometry& geometry, const std::vector<Point>& headings, bool tryReverse=false);
 // SVGs are parsed once on a worker. No telemetry learning or track-specific corrections.
 Result Prepare(std::string active, std::string finish, std::string pit={}, std::string turns={}, std::string background={}, std::string inactive={});
-struct Source { int id; const char* slug; const char* folder; };
-const Source* FindSource(int trackId, std::string_view trackName={});
-// The track a layout belongs to, by its folder on the CDN: "indianapolis" for 448. All layouts of a track are
-// drawn turned alike, so what is learned about one map's north holds for the others. Empty when unknown.
-std::string TrackFolder(int trackId);
+// Both paths always include the exact same TrackID and internal layout name.
+struct Source { int id; std::string folder, alternate; };
+std::optional<Source> FindSource(int trackId, std::string_view trackName);
+// All layouts in a CDN folder share one measured north.
+std::string TrackFolder(std::string_view folder);
 std::string NormalizeName(std::string_view name);
 }

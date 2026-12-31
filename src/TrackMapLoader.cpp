@@ -44,9 +44,13 @@ std::string Download(HINTERNET connection,const std::wstring& path,const std::at
 Loaded Load(const Source& source,const std::filesystem::path& cache,const std::atomic_bool& cancelled,bool labels) {
     if(cancelled) { Loaded result; result.map.error="Cancelled"; return result; }
     const auto directory=cache/std::to_wstring(source.id);
-    const std::string identity=std::string(source.folder)+"\n";
+    // The marker can select a generated candidate, never supply a download URL.
+    const auto marker=Read(directory/L"source.txt");
+    const bool useAlternate=!source.alternate.empty() && marker==source.alternate+"\n";
+    auto folder=useAlternate?source.alternate:source.folder;
+    auto identity=folder+"\n";
     Loaded loaded;
-    const bool sameSource=Read(directory/L"source.txt")==identity;
+    const bool sameSource=marker==identity;
     const auto turns=sameSource && labels?Read(directory/L"turns.svg"):std::string{};
     // An attempt for optional files within six hours is not repeated.
     auto recentAttempt=[&](const wchar_t* name) {
@@ -61,6 +65,7 @@ Loaded Load(const Source& source,const std::filesystem::path& cache,const std::a
     if(sameSource) {
         loaded.map=prepareCached(turns);
         if(loaded.map) {
+            loaded.track=TrackFolder(folder);
             loaded.fromCache=loaded.cached=true;
             const bool labelsDone=!labels || !loaded.map.geometry.labels.empty() || recentAttempt(L"turns-attempt.txt");
             if(labelsDone && !layersMissing) return loaded;
@@ -73,7 +78,7 @@ Loaded Load(const Source& source,const std::filesystem::path& cache,const std::a
         if(!loaded.map) loaded.map.error="Could not connect to the official SVG server";
         return loaded;
     }
-    const std::string folder=source.folder; const std::wstring prefix(folder.begin(),folder.end());
+    std::wstring prefix(folder.begin(),folder.end());
     const auto deadline=GetTickCount64()+20000;
     if(loaded.fromCache) {
         // Upgrade old caches on the worker. Optional files never discard a valid map.
@@ -95,8 +100,18 @@ Loaded Load(const Source& source,const std::filesystem::path& cache,const std::a
         if(auto map=prepareCached(labelsText)) loaded.map=std::move(map);
         return loaded;
     }
-    auto active=Download(connection.get(),prefix+L"/active.svg",cancelled,deadline);
-    auto finish=Download(connection.get(),prefix+L"/start-finish.svg",cancelled,deadline);
+    std::string active,finish;
+    auto fetchLayout=[&] {
+        active=Download(connection.get(),prefix+L"/active.svg",cancelled,deadline);
+        if(!active.empty()) finish=Download(connection.get(),prefix+L"/start-finish.svg",cancelled,deadline);
+    };
+    fetchLayout();
+    if((active.empty() || finish.empty()) && !source.alternate.empty() && !cancelled) {
+        folder=useAlternate?source.folder:source.alternate;
+        identity=folder+"\n";
+        prefix.assign(folder.begin(),folder.end());
+        fetchLayout();
+    }
     if(active.empty() || finish.empty()) { loaded.map.error="Official SVGs unavailable; check connection and retry"; return loaded; }
     auto pit=Download(connection.get(),prefix+L"/pitroad.svg",cancelled,deadline);
     const auto text=labels?Download(connection.get(),prefix+L"/turns.svg",cancelled,deadline):std::string{};
@@ -105,6 +120,7 @@ Loaded Load(const Source& source,const std::filesystem::path& cache,const std::a
     if(cancelled) { loaded.map.error="Cancelled"; return loaded; }
     loaded.map=Prepare(active,finish,pit,text,background,inactive);
     if(loaded.map) {
+        loaded.track=TrackFolder(folder);
         std::error_code error; std::filesystem::create_directories(directory,error);
         if(!error) {
             loaded.cached=Write(directory/L"active.svg",active) && Write(directory/L"start-finish.svg",finish) && Write(directory/L"pitroad.svg",pit)

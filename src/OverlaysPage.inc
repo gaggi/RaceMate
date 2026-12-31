@@ -63,7 +63,7 @@ private:
         // The name first, as on an overlay's page; its field opens under it.
         RowList::Row name; name.title=L"Name"; name.detail=l->name; name.iconButtons={naming_?Glyph::Collapse:Glyph::Expand}; name.expandHeight=naming_?WindowNameHeight:0;
         push(std::move(name),Key::Name);
-        header(L"When it shows");
+        header(L"Activation");
         RowList::Row when; when.title=L"Active when"; when.detail=ConditionDetails[l->condition]; when.choices.assign(std::begin(ConditionNames),std::end(ConditionNames)); when.choice=l->condition;
         push(std::move(when),Key::Condition);
         RowList::Row session; session.title=L"Session"; session.choices.assign(std::begin(SessionChoices),std::end(SessionChoices)); session.choice=l->session;

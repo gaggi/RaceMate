@@ -261,28 +261,52 @@ Point ArrowDirection(const Path& path) {
     return found?Unit(a.axis*(Dot(tip-a.center,a.axis)>0?1.:-1.)):Point{};
 }
 bool SameViewport(const Layer& a,const Layer& b) { return std::abs(a.width-b.width)<.1 && std::abs(a.height-b.height)<.1; }
-const Source Sources[]={
-#include "TrackMapSources.inc"
-};
 }
-std::string TrackFolder(int trackId) {
-    const auto* source=FindSource(trackId); if(!source) return {};
-    // ".../tracks_indianapolis/448-indianapolis-2022-road" belongs to "indianapolis".
-    std::string_view track(source->folder); const auto at=track.find("/tracks_"); if(at==std::string_view::npos) return {};
-    track.remove_prefix(at+8); return std::string(track.substr(0,track.find('/')));
-}
+// Only layout components are allowed in a URL. Never take a path or host from telemetry.
 std::string NormalizeName(std::string_view name) {
+    if(name.size()>128) return {};
     std::string result;
+    bool separator=false;
     for(unsigned char c:name) {
         if(c>='A' && c<='Z') c=static_cast<unsigned char>(c+'a'-'A');
-        if((c>='a' && c<='z') || (c>='0' && c<='9')) result+=static_cast<char>(c);
+        if(c==' ' || c=='\\' || c=='-' || c=='_') { separator=!result.empty(); continue; }
+        if(!((c>='a' && c<='z') || (c>='0' && c<='9'))) return {};
+        if(separator) result+='-';
+        result+=static_cast<char>(c);
+        separator=false;
     }
     return result;
 }
-const Source* FindSource(int trackId,std::string_view name) {
-    const auto it=std::lower_bound(std::begin(Sources),std::end(Sources),trackId,[](const Source& s,int id){return s.id<id;});
-    if(it==std::end(Sources) || it->id!=trackId || (!name.empty() && NormalizeName(name)!=NormalizeName(it->slug))) return nullptr;
-    return it;
+std::optional<Source> FindSource(int trackId,std::string_view name) {
+    if(trackId<=0) return {};
+    const auto slug=NormalizeName(name);
+    if(slug.empty()) return {};
+    const auto split=slug.find('-');
+    const auto base=slug.substr(0,split);
+    const auto layout=split==std::string::npos?std::string_view{}:std::string_view(slug).substr(split+1);
+    const auto path=[&](const std::string& track) {
+        return "/public/track-maps/tracks_"+track+"/"+std::to_string(trackId)+"-"+slug;
+    };
+    // These older Daytona layouts have no year in TrackName. Rallycross uses plain daytona.
+    if(base=="daytona" && trackId>=26 && trackId<=29) return Source{trackId,path("daytona_2011"),{}};
+    if(base=="nurburgring") {
+        if(layout.starts_with("nordschleife")) return Source{trackId,path("nurburgring_nordschleife"),{}};
+        if(layout.starts_with("combined")) return Source{trackId,path("nurburgring_combined"),{}};
+        if(layout.starts_with("gp") || layout.starts_with("sprint") || layout=="mullenbachschleife")
+            return Source{trackId,path("nurburgring_gp"),{}};
+    }
+    // A rescan may share the old folder (Road America) or have its own (Lime Rock).
+    Source source{trackId,path(base),{}};
+    const auto year=layout.substr(0,layout.find('-'));
+    if(year.size()==4 && year.find_first_not_of("0123456789")==std::string_view::npos)
+        source.alternate=path(base+"_"+std::string(year));
+    return source;
+}
+std::string TrackFolder(std::string_view folder) {
+    constexpr std::string_view prefix="/public/track-maps/tracks_";
+    if(!folder.starts_with(prefix)) return {};
+    folder.remove_prefix(prefix.size());
+    return std::string(folder.substr(0,folder.find('/')));
 }
 Point Geometry::At(double fraction,int overrideDirection,double offset) const {
     if(route.size()<2 || length<=0 || !std::isfinite(fraction) || !std::isfinite(offset)) return {};

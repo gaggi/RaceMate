@@ -66,7 +66,13 @@ To inspect existing official assets:
 
 The folder contains `active.svg`, `start-finish.svg`, and optionally `pitroad.svg` and `turns.svg`. GUI diagnostics additionally check filters, saved settings, bitmap reuse, labels, transparency and clearing an unknown layout. Their real-map checks use `build/qa/trackmaps/v1`, separately from the normal application's cache, and report when skipped. See [cache preparation](development.md#documentation-screenshots); no official SVG files are committed for these tests.
 
-The source index is regenerated with `tools/UpdateTrackMapIndex.ps1`, optionally using `-MetadataPath`. At runtime RaceMate does not retrieve that third-party metadata repository; it uses its built-in index and official asset URLs. See [third-party notices](third-party.md).
+The offline test compares generated paths against [known layouts](../tests/TrackMapSources.inc). Only the test executable includes this fixture. See [third-party notices](third-party.md).
+
+To check a new layout, supply the TrackID, a test cache directory and the internal TrackName. Repeat the command to verify a cache hit. The final argument can be omitted for test fixtures.
+
+```powershell
+.\build\x64\Release\RaceMateTrackMapTests.exe --load 596 build/qa/test-cache "roadamerica 2026 full"
+```
 
 ## Report a useful result
 

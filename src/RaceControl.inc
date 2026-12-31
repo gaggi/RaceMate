@@ -16,7 +16,7 @@ struct RaceControlWindow {
     std::map<int,int> widths, feedWidths; // Column widths dragged in the window, in DIPs by column ID: kept when the columns are rebuilt.
     std::array<bool,RaceInfoCount> info{};
     int sortColumn=-1, eventSortColumn=2; bool sortDescending=false, eventSortDescending=true;
-    // Event filter: 0 all, 1 incidents (offtracks, incidents, crashes), 2 pit, 3 passes; car -1 for all cars.
+    // Event filter: 0 all, 1 incidents (offtracks, incidents, crashes), 2 pit, 3 passes, 4 bookmarks; car -1 for all cars.
     int category=0, car=-1; uint64_t selectedEvent=0;
     // What a double-click does: 0 watch live, 1 replay from 5 s before, 2 from 10 s before.
     int replayMode=1; bool onTop=false,showSectors=false;
@@ -51,6 +51,7 @@ const wchar_t* EventName(EventType type) {
     case EventType::Crash:return L"Crash";
     case EventType::PitEntry:return L"Pit entry";
     case EventType::PitStop:return L"Pit stop";
+    case EventType::Bookmark:return L"Bookmark";
     case EventType::Overtake:return L"Pass";
     }
     return L"Event";
@@ -59,6 +60,7 @@ int EventCategory(EventType type) {
     switch(type) {
     case EventType::Offtrack: case EventType::Incident: case EventType::Crash: return 1;
     case EventType::PitEntry: case EventType::PitStop: return 2;
+    case EventType::Bookmark: return 4;
     default: return 3;
     }
 }
@@ -67,7 +69,7 @@ PillColors EventColors(EventType type) {
     switch(type) {
     case EventType::Crash: return {UiTheme::Colors.pillDanger,UiTheme::Colors.pillDangerInk};
     case EventType::Offtrack: case EventType::Incident: return {UiTheme::Colors.pillWarning,UiTheme::Colors.pillWarningInk};
-    case EventType::Overtake: return {UiTheme::Colors.pillAccent,UiTheme::Colors.pillAccentInk};
+    case EventType::Bookmark: case EventType::Overtake: return {UiTheme::Colors.pillAccent,UiTheme::Colors.pillAccentInk};
     default: return {UiTheme::Colors.pillNeutral,UiTheme::Colors.pillNeutralInk};
     }
 }
@@ -239,7 +241,7 @@ void SetRaceOnTop(bool on) {
     ApplyRaceOnTop(); RefreshPage();
 }
 void UpdateRaceControl(bool force);
-void SetRaceEventFilter(int category) { raceControl.category=std::clamp(category,0,3); raceControl.filter.SetSelected(raceControl.category); UpdateRaceControl(true); }
+void SetRaceEventFilter(int category) { raceControl.category=std::clamp(category,0,4); raceControl.filter.SetSelected(raceControl.category); UpdateRaceControl(true); }
 void SetRaceCarFilter(int car) { raceControl.car=car; UpdateRaceControl(true); }
 void RaceControlFonts() {
     const int dpi=GetDpiForWindow(raceControl.window);
@@ -415,7 +417,7 @@ std::wstring RaceStandingCell(const Row& row,int column) {
     case 16:return CompletedLaps(row);
     case 17: { const int gained=PositionsGained(app.session,row,First(StandingsKind).table.standings.separateClasses); return gained==-MaxCars?L"\u2014":(gained>0?L"+":L"")+std::to_wstring(gained); }
     case 18: { const int incidents=RaceIncidents(row); return incidents>=0?std::to_wstring(incidents):L"\u2014"; }
-    case RaceFuelField: { const auto status=FuelFinishStatus(row.driver.index); return status==OpponentFuelStatus::End?L"END":(status==OpponentFuelStatus::Save?L"SAVE":L""); }
+    case RaceFuelField: { const auto status=FuelFinishStatus(row.driver.index); return status==OpponentFuelStatus::None?L"":EstimateMark()+(status==OpponentFuelStatus::End?L"END":L"SAVE"); }
     case RaceStintLapsField: return row.car.stintLaps>=0?std::to_wstring(row.car.stintLaps):L"\u2014";
     case RaceStintTimeField: return FooterDuration(RaceStintSeconds(row));
     case RaceStopsField: return row.car.stops>=0?std::to_wstring(row.car.stops):L"\u2014";
@@ -601,7 +603,7 @@ LRESULT RaceCustomDraw(NMLVCUSTOMDRAW& draw) {
         draw.clrText=Text;
         if(column!=3) return CDRF_NEWFONT;
         const auto& e=raceControl.events[index];
-        fillCell(); DrawRacePill(dc,cell,std::wstring(EventName(e.type))+(e.estimated?L"?":L""),EventColors(e.type),raceControl.font,false);
+        fillCell(); DrawRacePill(dc,cell,std::wstring(EventName(e.type))+(e.estimated?EstimateMark():L""),EventColors(e.type),raceControl.font,false);
         return CDRF_SKIPDEFAULT;
     }
     const bool inactive=RaceCarInactive(*row) || !app.frame.connected;
@@ -721,10 +723,13 @@ LRESULT CALLBACK RaceControlProc(HWND w,UINT m,WPARAM wp,LPARAM lp) {
                 const auto& e=raceControl.events[index];
                 switch(raceControl.feedColumns[column]) {
                 case 2: text=EventClock(e.time); break;
-                case 3: text=std::wstring(EventName(e.type))+(e.estimated?L"?":L""); break;
+                case 3: text=std::wstring(EventName(e.type))+(e.estimated?EstimateMark():L""); break;
                 case 4: text=Wide(e.number); break;
                 case 5: text=Wide(e.driver); break;
-                case 6: text=Wide(e.detail); break;
+                case 6:
+                    text=Wide(e.detail);
+                    if(e.type==EventType::PitStop) if(auto at=text.find(L'~');at!=std::wstring::npos) text.replace(at,1,EstimateMark());
+                    break;
                 case RaceEventLapField: text=e.lap>0?std::to_wstring(e.lap):L"\u2014"; break;
                 }
             }
@@ -788,7 +793,7 @@ void OpenRaceControl() {
     };
     raceControl.banner.Create(app.instance,raceControl.window,RaceGoLiveId,raceControl.heading,raceControl.font);
     create(L"STATIC",L"",RaceInfoId,SS_CENTERIMAGE|SS_ENDELLIPSIS);
-    raceControl.filter.Create(app.instance,raceControl.window,RaceFilterId,raceControl.font,{L"All",L"Incidents",L"Pit",L"Passes"});
+    raceControl.filter.Create(app.instance,raceControl.window,RaceFilterId,raceControl.font,{L"All",L"Incidents",L"Pit",L"Passes",L"Bookmarks"});
     raceControl.filter.SetSelected(raceControl.category);
     create(L"BUTTON",L"",RaceCarPillId,WS_TABSTOP); ShowWindow(RaceItem(RaceCarPillId),SW_HIDE);
     create(L"STATIC",L"",RaceCountId,SS_CENTERIMAGE);

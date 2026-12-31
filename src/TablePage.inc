@@ -4,8 +4,8 @@ class TablePage : public PageWindow {
 public:
     explicit TablePage(Overlay& o) : PageWindow(ui.heading,ui.text), o_(o) {}
 private:
-    enum class Key { None, Window, Rounded, Rows, GapDecimals, GapSigns, HidePit, Leaders, Ahead, Behind, OtherClassRows, ClassHeader, ClassView, OwnClass, LiveGaps, UntimedOrder, ClassColors, Badges, LapColors, Progress, PitExit, PitAhead, PitBehind, Column, Header, Footer, ColumnHeadings, CopyColumns };
-    static constexpr int ListId=100, ClassHeaderEditId=240, NameFormatEditId=201, FlagEditId=202, StatusEditId=218, ShortViewEditId=205, SlotEditId=206, BrandLogoEditId=213, BrandNameEditId=214, PositionEditId=230, SectorPartsEditId=219, TopSpeedEditId=220, SectorGapEditId=221, TeamStatusEditId=222;
+    enum class Key { None, Window, Rounded, Rows, GapDecimals, GapSigns, HidePit, RaceAlert, TraceGaps, Leaders, Ahead, Behind, OtherClassRows, ClassHeader, ClassView, OwnClass, LiveGaps, UntimedOrder, ClassColors, Badges, LapColors, Progress, PitExit, PitAhead, PitBehind, Column, Header, Footer, ColumnHeadings, CopyColumns };
+    static constexpr int ListId=100, ClassHeaderEditId=240, NameFormatEditId=201, FlagEditId=202, StatusEditId=218, ShortViewEditId=205, BrandLogoEditId=213, BrandNameEditId=214, PositionEditId=230, SectorPartsEditId=219, TopSpeedLapEditId=220, TopSpeedSessionEditId=223, SectorGapEditId=221, TeamStatusEditId=222;
     struct ColumnText { const wchar_t* name; const wchar_t* detail; };
     static constexpr ColumnText ColumnTexts[]={
         {L"Position",L"Overall or class position"},{L"Car number",L"On the class color"},{L"Driver",L""},
@@ -57,7 +57,10 @@ private:
             if(o_.table.sectorGap==1) return o_.table.sectorParts==3?L"S1.1, S1.2 … one column per mini-sector: the class best in purple, everyone else red by how far off it; estimated.":L"S1, S2, S3 …: the class best in purple, everyone else red by how far off it; estimated.";
             if(o_.table.sectorGap==2) return o_.table.sectorParts==3?L"S1.1, S1.2 … one column per mini-sector against yours: green slower than you, red faster; estimated.":L"S1, S2, S3 … against yours: green slower than you, red faster; your own row shows times; estimated.";
             return o_.table.sectorParts==3?L"S1.1, S1.2 … one column per mini-sector. Green personal best, purple class best, yellow slower; estimated.":ColumnTexts[id].detail;
-        case TopSpeedColumn: return o_.table.topSpeedSession?L"km/h over the session, from each car's way around the track; estimated":ColumnTexts[id].detail;
+        case TopSpeedColumn:
+            if(!o_.table.topSpeedLap && !o_.table.topSpeedSession) return L"Nothing chosen";
+            if(TopSpeedBoth(o_.table)) return L"km/h on the last lap, then over the session, from each car's way around the track; estimated";
+            return o_.table.topSpeedSession?L"km/h over the session, from each car's way around the track; estimated":ColumnTexts[id].detail;
         case GapColumn: return o_.kind==RelativeKind?L"Time to each car, estimated":L"Gap to the class leader";
         case BrandColumn: return o_.table.brandLogo && o_.table.brandName?L"Logo and name":(o_.table.brandLogo?L"Logo":(o_.table.brandName?L"Name":L"Nothing chosen"));
         case LicenseColumn: case IRatingColumn: case CombinedRatingColumn: {
@@ -98,6 +101,16 @@ private:
             push(std::move(signs),Key::GapSigns);
             RowList::Row pit; pit.title=L"Hide drivers in the pit lane"; pit.detail=L"Your own car always stays."; pit.toggle=o_.table.hidePit?1:0;
             push(std::move(pit),Key::HidePit);
+            header(L"Race alerts in your row");
+            for(int i=0;i<AlertCount;++i) push(RaceAlertRow(o_,i),Key::RaceAlert,i);
+            if(!o_.table.showDriver) {
+                RowList::Row note; note.title=L"Driver column hidden"; note.detail=L"Enable Driver under Columns to see full messages.";
+                push(std::move(note),Key::None);
+            }
+            header(L"Diagnostics");
+            RowList::Row trace; trace.title=L"Gap diagnostics"; trace.toggle=app.traceGaps?1:0;
+            trace.detail=L"All layouts. Save jumps and bookmarks to gap-trace.csv when you leave the car.";
+            push(std::move(trace),Key::TraceGaps);
         }
         if(o_.kind==StandingsKind) {
             const auto& standings=o_.table.standings;
@@ -116,7 +129,7 @@ private:
             std::wstring shown;
             for(int i=0;i<4;++i) if(o_.table.classHeader[i]) shown+=(shown.empty()?L"":L", ")+std::wstring(ClassHeaderNames[i]);
             head.detail=L"Class name on its color"+(shown.empty()?std::wstring():L"  ·  "+shown);
-            expandable(head,Key::ClassHeader,-1,48); push(std::move(head),Key::ClassHeader);
+            expandable(head,Key::ClassHeader,-1,RowEditors::ChecksHeight(4)); push(std::move(head),Key::ClassHeader);
             RowList::Row own; own.title=L"My class only"; own.detail=L"Your class, or the class of the car you watch."; own.toggle=standings.ownClass?1:0;
             push(std::move(own),Key::OwnClass);
             RowList::Row live; live.title=L"Live positions and gaps"; live.detail=L"Updated all lap long from where the cars are on track, estimated. Off: only when they cross the line."; live.toggle=standings.liveGaps?1:0;
@@ -135,7 +148,7 @@ private:
         if(o_.table.showStatus || o_.table.teamStatus) badges.detail+=L"  ·  PIT, TOW, OUT and selected flags";
         if((o_.table.showStatus && !o_.table.showDriver) || (o_.table.teamStatus && !ColumnVisible(o_,TeamColumn)))
             badges.detail+=L"  ·  Only visible columns show badges";
-        expandable(badges,Key::Badges,-1,80); push(std::move(badges),Key::Badges);
+        expandable(badges,Key::Badges,-1,RowEditors::ChecksHeight(5)); push(std::move(badges),Key::Badges);
         RowList::Row classColors; classColors.title=L"Class colors"; classColors.detail=L"Stripe on the left and the car number on the class color; off: a neutral number box.";
         classColors.toggle=o_.table.classColors?1:0; push(std::move(classColors),Key::ClassColors);
         if(o_.kind==RelativeKind) {
@@ -168,13 +181,13 @@ private:
             row.toggle=shown?1:0; // Every column can be switched off, the Position and the Gap too.
             row.muted=!shown;
             row.dragGroup=1; // Reordered by dragging its grip.
-            if(HasOptions(id)) expandable(row,Key::Column,id,id==SectorsColumn?84:48);
+            if(HasOptions(id)) expandable(row,Key::Column,id,id==SectorsColumn?84:(id==BrandColumn || id==TopSpeedColumn?RowEditors::ChecksHeight(2):48));
             else if(anyOptions) row.iconButtons.insert(row.iconButtons.begin(),0);
             push(std::move(row),Key::Column,id);
         }
         header(L"Header and footer");
-        RowList::Row head=BandRow(o_,false); expandable(head,Key::Header,-1,BandEditorHeight); push(std::move(head),Key::Header);
-        RowList::Row foot=BandRow(o_,true); expandable(foot,Key::Footer,-1,BandEditorHeight); push(std::move(foot),Key::Footer);
+        RowList::Row head=BandRow(o_,false); expandable(head,Key::Header,-1,BandEditorHeight(o_,false)); push(std::move(head),Key::Header);
+        RowList::Row foot=BandRow(o_,true); expandable(foot,Key::Footer,-1,BandEditorHeight(o_,true)); push(std::move(foot),Key::Footer);
         RowList::Row headings; headings.title=L"Column headings"; headings.detail=L"Without them, columns shrink to their values."; headings.toggle=o_.table.columnHeaders?1:0;
         push(std::move(headings),Key::ColumnHeadings);
         header(L"Overlay"); push(RemoveOverlayRow(),Key::Window,WindowRemove);
@@ -191,13 +204,13 @@ private:
         syncing_=true; editors_.Begin(row);
         if(expandedKey_==Key::Window) WindowNameEditor(editors_,o_);
         else if(expandedKey_==Key::Badges) {
-            editors_.Check(StatusEditId,L"After driver name",o_.table.showStatus,0,10,170);
-            editors_.Check(TeamStatusEditId,L"After team name",o_.table.teamStatus,180,10,170);
-            for(int i=0;i<3;++i) editors_.Check(FlagEditId+i,FlagNames[i],o_.table.driverFlags[i],i*165,42,160);
+            editors_.Check(StatusEditId,L"After driver name",o_.table.showStatus,0,RowEditors::CheckY(0),360);
+            editors_.Check(TeamStatusEditId,L"After team name",o_.table.teamStatus,0,RowEditors::CheckY(1),360);
+            for(int i=0;i<3;++i) editors_.Check(FlagEditId+i,FlagNames[i],o_.table.driverFlags[i],0,RowEditors::CheckY(2+i),360);
         } else if(expandedKey_==Key::ClassHeader) {
-            for(int i=0;i<4;++i) editors_.Check(ClassHeaderEditId+i,ClassHeaderNames[i],o_.table.classHeader[i],i*150,10,140);
+            for(int i=0;i<4;++i) editors_.Check(ClassHeaderEditId+i,ClassHeaderNames[i],o_.table.classHeader[i],0,RowEditors::CheckY(i),360);
         } else if(expandedKey_==Key::Header || expandedKey_==Key::Footer) {
-            BandEditors(editors_,o_,expandedKey_==Key::Footer,SlotEditId);
+            BandEditors(editors_,o_,expandedKey_==Key::Footer);
         } else if(expandedId_==PositionColumn) {
             editors_.Label(L"Position",0,10,90);
             editors_.Combo(PositionEditId,{L"In class",L"Overall"},o_.table.classPositions?0:1,94,10,200);
@@ -210,11 +223,11 @@ private:
             editors_.Label(L"Show",0,46,90);
             editors_.Combo(SectorGapEditId,{L"Times",L"Gap to the class best",L"Gap to you"},o_.table.sectorGap,94,46,200);
         } else if(expandedId_==TopSpeedColumn) {
-            editors_.Label(L"Top speed of",0,10,90);
-            editors_.Combo(TopSpeedEditId,{L"The last lap",L"The session"},o_.table.topSpeedSession?1:0,94,10,200);
+            editors_.Check(TopSpeedLapEditId,L"Last lap",o_.table.topSpeedLap,0,RowEditors::CheckY(0),360);
+            editors_.Check(TopSpeedSessionEditId,L"Session",o_.table.topSpeedSession,0,RowEditors::CheckY(1),360);
         } else if(expandedId_==BrandColumn) {
-            editors_.Check(BrandLogoEditId,L"Show logo",o_.table.brandLogo,0,10,160);
-            editors_.Check(BrandNameEditId,L"Show name",o_.table.brandName,170,10,160);
+            editors_.Check(BrandLogoEditId,L"Show logo",o_.table.brandLogo,0,RowEditors::CheckY(0),360);
+            editors_.Check(BrandNameEditId,L"Show name",o_.table.brandName,0,RowEditors::CheckY(1),360);
         } else if(expandedId_==LicenseColumn || expandedId_==IRatingColumn || expandedId_==CombinedRatingColumn) {
             const int index=ShortViewIndex(expandedId_);
             editors_.Check(ShortViewEditId,expandedId_==LicenseColumn?L"Short view: safety rating only (3,45)":L"Short view: thousands (2,4K)",o_.table.driverShortView[index],0,10,360);
@@ -248,8 +261,15 @@ private:
     RowList::Row DecimalsRow(const wchar_t* title,const wchar_t* detail) const {
         RowList::Row row; row.title=title; row.detail=detail; row.choices={L"1 s",L"0.1",L"0.01",L"0.001"}; row.choice=o_.table.gapDecimals; return row;
     }
-    bool OnCommand(int id,int code,HWND) override {
+    bool OnCommand(int id,int code,HWND control) override {
         if(id==PageRefreshId) { Refresh(); return true; }
+        if(IsBandId(id)) {
+            if(syncing_) return true;
+            int focus=0; const auto change=BandCommand(editors_,o_,expandedKey_==Key::Footer,id,code,reinterpret_cast<LPARAM>(control),Handle(),focus);
+            if(change!=BandChange::None) Changed();
+            if(change==BandChange::Layout) { BuildEditors(); if(const HWND next=editors_.Get(focus)) SetFocus(next); }
+            return true;
+        }
         if(id==WindowNameEditId) { if(!syncing_ && WindowNameCommand(o_,editors_,code)) Refresh(); return true; }
         if(id>=ClassHeaderEditId && id<ClassHeaderEditId+4) {
             if(!syncing_ && code==BN_CLICKED) { o_.table.classHeader[id-ClassHeaderEditId]=editors_.Checked(id); Changed(); }
@@ -267,8 +287,8 @@ private:
             if(!syncing_ && code==CBN_SELCHANGE && editors_.Selection(id)>=0) { o_.table.sectorGap=editors_.Selection(id); Changed(); }
             return true;
         }
-        if(id==TopSpeedEditId) {
-            if(!syncing_ && code==CBN_SELCHANGE && editors_.Selection(id)>=0) { o_.table.topSpeedSession=editors_.Selection(id)==1; Changed(); }
+        if(id==TopSpeedLapEditId || id==TopSpeedSessionEditId) {
+            if(!syncing_ && code==BN_CLICKED) { (id==TopSpeedLapEditId?o_.table.topSpeedLap:o_.table.topSpeedSession)=editors_.Checked(id); Changed(); }
             return true;
         }
         if(id==PositionEditId) {
@@ -283,12 +303,11 @@ private:
             if(!syncing_ && code==BN_CLICKED) { o_.table.showStatus=editors_.Checked(id); Changed(); }
             return true;
         }
-        if(id>=NameFormatEditId && id<SlotEditId+SlotCount) {
+        if(id>=NameFormatEditId && id<=ShortViewEditId) {
             if(syncing_) return true;
             if(id==NameFormatEditId && code==CBN_SELCHANGE) o_.table.nameFormat=std::max(0,editors_.Selection(id));
             else if(id>=FlagEditId && id<FlagEditId+3 && code==BN_CLICKED) o_.table.driverFlags[id-FlagEditId]=editors_.Checked(id);
             else if(id==ShortViewEditId && code==BN_CLICKED) o_.table.driverShortView[ShortViewIndex(expandedId_)]=editors_.Checked(id);
-            else if(id>=SlotEditId && code==CBN_SELCHANGE) ApplyBandEditor(editors_,o_,expandedKey_==Key::Footer,id,SlotEditId);
             else return true;
             Changed(); return true;
         }
@@ -317,6 +336,10 @@ private:
             break;
         case Key::GapDecimals: if(code==RowList::kChoice) { o_.table.gapDecimals=list_.NotifiedChoice(); Changed(); } break;
         case Key::GapSigns: if(code==RowList::kToggled) { SetGapSigns(o_,on); Refresh(); } break;
+        case Key::RaceAlert: SetRaceAlert(o_,column,code,on); Refresh(); break;
+        case Key::TraceGaps:
+            if(code==RowList::kToggled) { app.traceGaps=on; if(!on) gapTrace={}; Changed(); }
+            break;
         case Key::HidePit: if(code==RowList::kToggled) { o_.table.hidePit=on; Changed(); } break;
         case Key::Badges: case Key::ClassHeader: if(toggleExpand) Expand(key,-1); break;
         case Key::ClassView:

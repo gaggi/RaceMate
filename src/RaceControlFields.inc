@@ -6,7 +6,7 @@ const int RaceEventWidths[]={0,0,64,100,40,140,330,50};
 constexpr int RaceEventOrder[]={2,RaceEventLapField,3,4,5,6};
 static_assert(std::size(RaceEventTitles)==RaceEventFieldCount && std::size(RaceEventOrder)==RaceEventFieldCount-FirstEventField);
 const wchar_t* RaceFieldTitle(int id) {
-    const wchar_t* titles[]={L"P",L"#",L"DRIVER",L"CLASS",L"GAP",L"INT",L"BEST",L"LAST",L"STATUS",L"LICENSE",L"iRATING",L"TIRES",L"PIT LAP",L"PIT TIME",L"PIT STOP",L"FLAGS",L"LAPS",L"GAIN",L"INC",L"FUEL",L"STINT LAPS",L"STINT TIME",L"STOPS",L"iR +/-",L"CAR",L"SECTOR TIMES ~",L"TEAM"};
+    const wchar_t* titles[]={L"P",L"#",L"DRIVER",L"CLASS",L"GAP",L"INT",L"BEST",L"LAST",L"STATUS",L"LICENSE",L"iRATING",L"TIRES",L"PIT LAP",L"PIT TIME",L"PIT STOP",L"FLAGS",L"LAPS",L"GAIN",L"INC",L"FUEL",L"STINT LAPS",L"STINT TIME",L"STOPS",L"iR +/-",L"CAR",app.markEstimates?L"SECTOR TIMES ≈":L"SECTOR TIMES",L"TEAM"};
     static_assert(std::size(titles)==RaceFieldCount);
     return titles[id];
 }

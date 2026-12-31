@@ -1,97 +1,96 @@
-# RaceMate
+<h1 align="center">RaceMate</h1>
 
-**Native iRacing overlays, fuel strategy and race monitoring for Windows.**
+<p align="center">
+  <b>Native iRacing overlays, fuel strategy and race monitoring for Windows.</b><br>
+  One small executable. No installer, no browser engine, no account.
+</p>
 
-RaceMate puts nearby traffic, standings, fuel planning, weather, pit-limiter warnings and a track map on screen, with a separate Race Control window for events and replay navigation. It is built with C++20, Win32 and GDI/GDI+: one executable with a statically linked runtime and no browser engine.
+<p align="center">
+  <a href="https://github.com/gaggi/RaceMate/releases/latest"><img src="https://img.shields.io/github/v/release/gaggi/RaceMate?label=download&color=2f81f7" alt="Download the latest release"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/C%2B%2B-20-00599c" alt="C++20">
+</p>
 
-[**Download releases**](https://github.com/gaggi/RaceMate/releases) · [**Documentation**](docs/README.md) · [**First setup**](docs/getting-started.md) · [**Build from source**](docs/development.md)
+<p align="center">
+  <a href="https://github.com/gaggi/RaceMate/releases"><b>Download</b></a> ·
+  <a href="docs/getting-started.md"><b>First setup</b></a> ·
+  <a href="docs/README.md"><b>Documentation</b></a> ·
+  <a href="docs/releases/0.6.0.md"><b>What's new in 0.6.0</b></a>
+</p>
 
-> These guides cover the **0.5.2** source tree. Screenshots use sample data and show some optional features enabled.
->
-> Reading this README from a release ZIP? Open the [full documentation on GitHub](https://github.com/gaggi/RaceMate/tree/main/docs).
+<p align="center">
+  <img src="docs/images/hero.png" alt="RaceMate overlays: standings, track map, race alerts, traffic, fuel calculator, weather and lap times" width="876">
+</p>
 
-## At a glance
-
-| Standings | Track Map |
-| --- | --- |
-| ![Standings with class groups, intervals and lap times](docs/images/standings.png) | ![Lime Rock Grand Prix map with official corner labels and sample cars](docs/images/track-map.png) |
-| Class sections, live position estimates and configurable columns. | Official Map, Circle or Line, with optional transparent presentation. |
-
-| Feature | What it provides |
-| --- | --- |
-| **Relative** | Nearby cars centered on your car or the car you watch, timed on each car's measured lap |
-| **Standings** | Class or combined order, gaps, intervals, lap times and optional pit/driver information |
-| **Fuel Calculator** | Learned consumption, range, refueling, pit windows and fuel targets |
-| **Pit Assist** | Limiter state, pit lane progress with your box and brake points, pit-exit warning and setup differences |
-| **Weather** | Current conditions, temperature history, trends and car-relative wind |
-| **Track Map — experimental** | Official circuit geometry or download-free Circle/Line layouts, optionally coloured by sector |
-| **Top speed** | Every car's top speed on the last lap or in the session, as a column in Relative and Standings |
-| **Sector times** | Each sector and mini-sector in its own column in Relative, Standings and Race Control, coloured like on F1 timing screens |
-| **Side by Side** | Bars at the screen edges while a car is beside you, from iRacing's spotter |
-| **Radar** | The cars around yours from above, with distances along the lap and lanes estimated from the spotter |
-| **Traffic** | Faster cars close behind you in multiclass races, with their gap |
-| **[Driving Indicators](docs/overlays.md#driving-indicators)** | ABS intervention and estimated slip under power, with adjustable [wheelspin sensitivity](docs/overlays.md#wheelspin-sensitivity) and optional dimmed lamps between events |
-| **Adjustments** | ABS, TC, brake bias or another in-car adjustment you make, big for a moment, also in place of another overlay |
-| **Lap Times** | Your last ten laps with their sectors and the gap to your best, the class best or an iRacing reference, the stint average and your best lap |
-| **Stream Cover** | Your own picture over the garage screen in OBS while you work on the setup |
-| **Race Control** | Observed incidents, pit visits and estimated passes, with camera/replay navigation |
-| **Layouts** | Independent arrangements that switch for driving, spectating or the garage |
-| **[Overlay fonts](docs/layouts-and-settings.md#overlay-fonts)** | One default across layouts, per-overlay overrides and searchable Windows fonts with a preview |
+<p align="center"><sub>Sample data with some optional features enabled. Reading this in a release ZIP? Open the <a href="https://github.com/gaggi/RaceMate/tree/main/docs">documentation on GitHub</a>.</sub></p>
 
 ## Get started
 
-1. Download the matching Windows executable or ZIP from [Releases](https://github.com/gaggi/RaceMate/releases). Use x64 for a 64-bit Windows installation.
-2. Put it in a stable, user-writable folder and launch it. RaceMate supports **Windows 10/11** and does not need a separate runtime installation.
-3. Click **Preview** to configure overlays with sample data, without joining iRacing.
-4. Click **Move**, drag the panels into place and click **Move** again. Select an overlay, choose its **Output** and adjust **Size**, **Opacity**, **Anchor corner** and **Refresh rate** under **Window** where available.
-5. Turn Preview off, run iRacing in **borderless windowed mode** and join a session. RaceMate connects automatically.
+1. **Download** the x64 executable from [Releases](https://github.com/gaggi/RaceMate/releases) and put it in a folder you can write to.
+2. **Preview** the overlays with sample data. iRacing does not need to run.
+3. **Move** them into place, then choose **Output**, **Size** and **Opacity** for each one.
+4. **Drive.** Run iRacing in **borderless windowed** mode and join a session. RaceMate connects by itself.
 
-Outside Move mode, overlays pass mouse clicks through and do not take focus. They follow the camera car while spectating/replaying where the data supports it, and hide on disconnection unless Preview is active. Pit Assist appears under its own driving/pit conditions.
+The illustrated [Getting started guide](docs/getting-started.md) walks you through it.
 
-Read the illustrated [Getting started guide](docs/getting-started.md) for installation, connection, updates and daily use.
+## What you get
+
+### On track
+
+| Overlay | What it tells you |
+| --- | --- |
+| [**Relative**](docs/overlays.md#relative) | Who is around you, how long until you meet, and what traffic just cost you |
+| [**Standings**](docs/overlays.md#standings) | Class or overall order with gaps, intervals, lap times and pit information |
+| [**Track Map**](docs/track-map.md) | Every car on the official circuit, a circle or a line. *Experimental* |
+| [**Lap Times**](docs/overlays.md#lap-times) | Your last laps and sectors against your best, the class best or an iRacing reference |
+| [**Weather**](docs/overlays.md#weather) | Track condition, rain, temperature trends and wind relative to your car |
+
+### Traffic and awareness
+
+| Overlay | What it tells you |
+| --- | --- |
+| [**Race Alerts**](docs/overlays.md#race-alerts) | A slow car ahead, and time gained or lost to your rivals in traffic |
+| [**Traffic**](docs/overlays.md#traffic) | Faster cars closing in from behind |
+| [**Radar**](docs/overlays.md#radar) | The cars around you from above, with estimated lanes |
+| [**Side by Side**](docs/overlays.md#side-by-side) | Bars at the screen edges while a car is beside you |
+
+### Strategy and car
+
+| Overlay | What it tells you |
+| --- | --- |
+| [**Fuel Calculator**](docs/fuel-and-pit-strategy.md) | Consumption, range, pit window, saving targets and where you would rejoin |
+| [**Pit Assist**](docs/overlays.md#pit-assist) | Limiter, brake points, your box, and changes to the loaded setup |
+| [**Adjustments**](docs/overlays.md#adjustments) | Brake bias, ABS, TC and other dials, big for a moment when you change them |
+| [**Driving Indicators**](docs/overlays.md#driving-indicators) | ABS intervention and estimated wheelspin |
+
+### Beyond the cockpit
+
+| Feature | What it does |
+| --- | --- |
+| [**Race Control**](docs/race-control.md) | A separate window with events, your bookmarks, standings, cameras and replay jumps |
+| [**OBS output**](docs/overlays.md#obs-output-spout2) | Sends each overlay to OBS as its own transparent source |
+| [**Stream Cover**](docs/overlays.md#stream-cover) | Hides your setup from viewers while the garage is open |
+| [**Layouts**](docs/layouts-and-settings.md#automatic-layouts) | Different overlays for driving, spectating, the garage, practice or the race, switched automatically |
 
 ## Race Control
 
-![Race Control with an event feed, standings, camera selector and replay controls](docs/images/race-control.png)
+<p align="center">
+  <img src="docs/images/race-control.png" alt="Race Control with an event feed, standings, camera selector and replay controls" width="820">
+</p>
 
-Review observed events beside full standings, filter by category or car, and jump to five or ten seconds before an event. Camera and replay controls operate when you are out of the car. The event feed retains up to 2,000 events for the current session; possible crashes and passes are explicitly estimated.
+Mark a moment with <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> or a wheel button while you drive. Later, jump to 5 or 10 seconds before any bookmark, incident, pit stop or pass. [More about Race Control](docs/race-control.md)
 
-The [Race Control guide](docs/race-control.md) explains filtering, optional columns, sorting, the resizable table split and replay-buffer limits.
+## Good to know
 
-## Make it your own
+- **Forecasts are estimates.** Finish distance, pit exit position, opponent fuel and iRating changes depend on [assumptions](docs/fuel-and-pit-strategy.md#limits-to-keep-in-view). iRacing does not share your competitors' fuel.
+- **Your data stays local.** RaceMate reads iRacing's shared memory on your PC. It goes online only for updates from GitHub and official maps from iRacing's server.
+- **It stays out of the way.** Overlays let mouse clicks through and never take focus. Closing the window keeps RaceMate in the tray; choose **Exit** there to quit.
 
-Each overlay has its own content, size and opacity. Most also offer a refresh rate and an anchor corner. Supported headers and footers each hold up to four selectable metrics. Add a second instance of any overlay and save different arrangements as layouts.
+Something not working? See [Troubleshooting](docs/troubleshooting.md).
 
-Every layout whose condition matches runs at the same time, so an Always layout for OBS can run beside In car and Out of car layouts for your screen; they follow you as you enter the car, leave it or open the garage. Settings are saved immediately to `%LOCALAPPDATA%\RaceMate\settings.ini`. Closing the main window normally keeps RaceMate in the tray; choose **Exit** there to quit.
+## Build from source
 
-Global, configurable shortcuts move and hide the overlays, open the settings and step through Race Control events; see [keyboard shortcuts](docs/layouts-and-settings.md#keyboard-shortcuts). [Layouts and settings](docs/layouts-and-settings.md) also covers automatic selection, startup, backups and customization.
-
-## Understand the estimates
-
-Fuel consumption is learned from complete eligible laps. Finish distance, pit exit positions, opponent END/SAVE badges and iRating changes are forecasts with specific assumptions. Competitors' actual fuel is unavailable; future competitor stops are not automatically included. The official Track Map's car projection is experimental.
-
-The [Fuel and pit strategy guide](docs/fuel-and-pit-strategy.md) explains the numbers, sample requirements and limits. The [Track Map guide](docs/track-map.md) covers layout identity, transparency, labels, downloads and projection behavior.
-
-Telemetry is read locally from iRacing's shared memory. Race Control can send camera/replay commands through iRacing's Windows message interface. Optional update checks/downloads use GitHub, and uncached official maps use iRacing's public asset server. Cached maps work offline; Circle and Line need no map download.
-
-## Documentation
-
-| Guide | Contents |
-| --- | --- |
-| [Documentation index](docs/README.md) | All user and developer guides |
-| [Getting started](docs/getting-started.md) | Requirements, first launch and connection |
-| [Overlay reference](docs/overlays.md) | All overlays, columns, status badges and header/footer metrics |
-| [Layouts and settings](docs/layouts-and-settings.md) | Matching layouts, additional instances, appearance and shortcuts |
-| [Fuel and pit strategy](docs/fuel-and-pit-strategy.md) | Learning, forecasts, opponent range and pit exit estimates |
-| [Track Map](docs/track-map.md) | Map, Circle, Line, labels, cache and experimental limits |
-| [Race Control](docs/race-control.md) | Events, filters, standings, cameras and replays |
-| [Troubleshooting](docs/troubleshooting.md) | Missing overlays/data, connection, maps and updates |
-| [Development](docs/development.md) | Builds, tests, diagnostics, profiling and releases |
-| [Architecture](docs/architecture.md) | Source map, data flow, rendering and persistence |
-
-## Build
-
-Install Visual Studio 2022 Build Tools with **Desktop development with C++**, a Windows SDK and CMake support. From the repository root:
+Install Visual Studio 2022 Build Tools with **Desktop development with C++**, a Windows SDK and CMake support. Then run this from the repository root:
 
 ```powershell
 .\build.ps1                         # x64 Release, tests and dist/x64 package
@@ -99,12 +98,12 @@ Install Visual Studio 2022 Build Tools with **Desktop development with C++**, a 
 .\build.ps1 -Diagnostics            # Also run native GUI diagnostics
 ```
 
-See [Development](docs/development.md) for the full workflow and screenshot regeneration. Diagnostic sample settings and output live in the ignored `build/qa` directory, separate from personal settings.
+RaceMate is written in C++20 with Win32 and GDI/GDI+. See [Development](docs/development.md) and [Architecture](docs/architecture.md).
 
-## Credits and references
+## Credits
 
-- [Third-party notices](docs/third-party.md) cover NanoSVG, the map index and official iRacing assets.
-- [iRacing shared-memory definitions](https://github.com/vipoo/irsdk/blob/master/irsdk_defines.h), [session YAML reference](https://sajax.github.io/irsdkdocs/yaml/sessioninfo.html) and [YawNorth documentation](https://sajax.github.io/irsdkdocs/telemetry/yawnorth.html) provide protocol background.
+- [Third-party notices](docs/third-party.md) cover the bundled fonts, NanoSVG, Spout2 and official iRacing assets.
+- [iRacing shared-memory definitions](https://github.com/vipoo/irsdk/blob/master/irsdk_defines.h), the [session YAML reference](https://sajax.github.io/irsdkdocs/yaml/sessioninfo.html) and the [YawNorth documentation](https://sajax.github.io/irsdkdocs/telemetry/yawnorth.html) provide protocol background.
 - [Slipstream](https://github.com/antonholovko-cloud/Slipstream) served as a functional reference; no code was copied.
 
 RaceMate is an independent project and is not provided or endorsed by iRacing.

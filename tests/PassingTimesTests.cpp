@@ -1,4 +1,5 @@
 #include "PassingTimes.h"
+#include "TrafficWatch.h"
 #include <cmath>
 #include <stdexcept>
 #include <iostream>
@@ -27,6 +28,156 @@ Frame At(double t,const std::vector<double>& offsets) {
 }
 }
 void PassingTimesTests() {
+    {
+        auto track=Track(2); PassingTimes times; TrafficWatch watch;
+        auto f=At(0,{0,0}); f.state=4;
+        f.cars[1].pct=.15;
+        // At 50 m/s the distance drops 10 m each 200 ms, even at large session times.
+        for(int i=0;i<=16;++i) {
+            f.time=3600+i*.1; f.cars[0].pct=.1+i*.001;
+            times.Update(track,f); watch.Update(track,f,times);
+            const int expected=i<6?-1:250-10*(i/2);
+            Check(watch.slowMetres==expected,"slow warning confirms after 400 ms and refreshes metres at 5 Hz");
+        }
+    }
+    {
+        auto track=Track(2); auto f=At(0,{0,0}); PassingTimes times;
+        f.cars[0].pct=.009; f.cars[1].pct=.019; f.cars[0].estTime=f.cars[1].estTime=0;
+        times.Update(track,f);
+        Close(Relative(track,f,3,false,false,&times).front().gap,-1,.001,"zero estimates after the line");
+        std::vector<double> curve(times.Points());
+        for(int i=0;i<times.Points();++i) curve[i]=100.*i/times.Points();
+        Check(times.AddReference(1,100,curve),"start reference accepted");
+        f.time=.1; f.cars[0].pct=.0092; f.cars[1].pct=.0094;
+        times.Update(track,f);
+        f.time=.2; f.cars[1].pct=.0090; times.Update(track,f);
+        Close(Relative(track,f,3,false,false,&times).back().gap,.02,.001,"rolling back across reference is not a lap");
+        const auto generation=times.Generation();
+        f.session++; times.Update(track,f);
+        Check(times.Generation()!=generation && times.StoredProfile(1)<0,"session invalidates loaded reference key");
+        const auto dry=times.Generation();
+        f.trackWetness=4; times.Update(track,f);
+        Check(times.Generation()!=dry,"different reference for wet conditions");
+    }
+    {
+        auto track=Track(5); PassingTimes times; TrafficWatch watch;
+        for(int i=2;i<5;++i) {
+            auto& d=track.drivers[i]; d.classId=2; d.className="GTP"; d.estimatedLapTime=80;
+        }
+        track.drivers[1].number="14";
+        auto f=At(0,{0,0,0,0,0}); f.state=4;
+        for(int k=-12;k<=64;++k) {
+            const double t=k*.25; f.time=t+3;
+            auto place=[&](int i,double m) {
+                f.cars[i].pct=m/5000; f.cars[i].classPosition=i+1;
+            };
+            place(0,500+t*50); place(1,550+t*51);
+            f.cars[0].classPosition=2; f.cars[1].classPosition=1;
+            for(int i=2;i<5;++i) place(i,500-i*40+t*(t<0?50:62.5));
+            times.Update(track,f); watch.Update(track,f,times);
+            if(k==16) {
+                Check(watch.remaining==3 && watch.group=="GTP","all three prototypes before truncation");
+                auto cars=CarsBehind(track,f,3,true,&times);
+                Check(cars.size()==3,"first-lap traffic uses the faster class pace");
+                Close(cars.front().gap,30./62.5,.001,"measured passage scaled to trailing class");
+            }
+            if(k==30) Check(watch.remaining==2 && watch.passed,"two prototypes still behind after pass");
+        }
+        Check(watch.remaining==0 && watch.ahead.showUntil>f.time && watch.ahead.number=="14" && watch.ahead.change>.1,"loss after pack clears");
+        // A stopped car on the track, then one leaving for the pits.
+        for(int k=1;k<=5;++k) {
+            f.time+=.25; f.cars[0].pct+=.0025; f.cars[1].pct=.29;
+            times.Update(track,f); watch.Update(track,f,times);
+        }
+        Check(watch.slowMetres>0,"slow car ahead detected");
+        f.time+=.25; f.cars[1].pit=true; times.Update(track,f); watch.Update(track,f,times);
+        Check(watch.slowMetres<0,"pit traffic excluded");
+    }
+    // Passing a slower class or lapping the same class. A fight for position never counts.
+    for(int scenario=0;scenario<5;++scenario) {
+        auto track=Track(3); PassingTimes times; TrafficWatch watch;
+        track.drivers[1].number="14";
+        const bool same=scenario==1 || scenario==2 || scenario==4;
+        if(!same) { track.drivers[2].classId=2; track.drivers[2].estimatedLapTime=125; }
+        auto f=At(0,{0,0,0}); f.state=4;
+        for(int k=-12;k<=(scenario==4?46:30);++k) {
+            const double t=k*.25; f.time=t+3;
+            auto place=[&](int i,double m,int lap=1) {
+                auto& c=f.cars[i]; c.pct=m/5000; c.classPosition=i+1; c.completed=lap; c.lap=lap+1;
+            };
+            place(0,500+t*50); place(1,550+t*(scenario==1?51:49));
+            f.cars[0].classPosition=2; f.cars[1].classPosition=1;
+            if(scenario==4) place(2,440+t*(t<0?50:60),2);
+            else place(2,560+t*(t<0?50:40),scenario==1?0:1);
+            if(scenario==3 && k>=14) f.cars[2].pit=true;
+            times.Update(track,f); watch.Update(track,f,times);
+            Check(!watch.remaining,"outgoing or same-class traffic never shown as a faster group");
+        }
+        if(scenario==2 || scenario==3) Check(watch.ahead.showUntil<0,"ordinary pass or pit entry excluded");
+        else Check(watch.ahead.showUntil>f.time && watch.ahead.number=="14" && (scenario==1?watch.ahead.change>.05:watch.ahead.change<-.05),
+            "signed rival change when passing slower traffic or being lapped");
+    }
+    // The same traffic car must clear BOTH members of a pair. Cross the line in
+    // the middle, with the two class neighbours at different relative paces.
+    for(int scenario=0;scenario<8;++scenario) {
+        const bool incoming=scenario!=1 && scenario!=7;
+        auto track=Track(4); PassingTimes times; TrafficWatch watch;
+        track.drivers[1].number="14"; track.drivers[2].number="7";
+        if(scenario!=6 && scenario!=7) {
+            track.drivers[3].classId=2; track.drivers[3].estimatedLapTime=incoming?80:125;
+        }
+        auto f=At(0,{0,0,0,0}); f.state=4;
+        for(int k=-15;k<=60;++k) {
+            const double t=k*.2; f.time=t+3;
+            auto put=[&](int i,double offset,double speed,int pos,int lap=2) {
+                const double distance=4900+offset+t*(t<0?50:speed);
+                auto& c=f.cars[i]; c.pct=std::fmod(distance,5000.)/5000;
+                c.completed=lap+int(distance/5000); c.lap=c.completed+1; c.classPosition=pos;
+            };
+            put(0,0,50,2); put(1,50,51,1); put(2,-50,49,3);
+            put(3,incoming?-100:100,incoming?65:35,4,scenario==6?3:scenario==7?1:2);
+            if(k==24 && scenario==2) track.drivers[3].name="Another driver";
+            if(k==24 && scenario==3) track.drivers[2].number="99";
+            if(k>=38 && scenario==4) f.cars[3].pit=true;
+            if(k==24 && scenario==5) f.flags=SessionFlag::Caution;
+            times.Update(track,f); watch.Update(track,f,times);
+            if(k==26) Check(watch.ahead.showUntil<0 && watch.behind.showUntil<0,"no delta until two passes");
+            if(k==36) {
+                if(scenario==2 || scenario==3 || scenario==5)
+                    Check(watch.behind.showUntil<0,"changed competitor, traffic identity or caution cancels pairing");
+                else if(incoming)
+                    Check(watch.behind.number=="7" && watch.behind.change<-.05 && watch.ahead.showUntil<0,"rear gain first when being lapped");
+                else
+                    Check(watch.ahead.number=="14" && watch.ahead.change>.05 && watch.behind.showUntil<0,"front loss first when lapping");
+            }
+        }
+        if(scenario==4 || scenario==5) Check(watch.ahead.showUntil<0,"unfinished second comparison stays silent");
+        else if(incoming) Check(watch.ahead.showUntil>f.time && watch.ahead.number=="14" && watch.ahead.change>.05,"front loss after same car clears leader");
+        else Check(watch.behind.showUntil>f.time && watch.behind.number=="7" && watch.behind.change<-.05,"rear gain after follower clears slower car");
+    }
+    // Known gaps before/after an incoming GTP. Losing 20 m to the car ahead
+    // at 50 m/s costs 0.4 s. A lead growing by 10 m is a 0.2 s gain behind.
+    for(int sign:{1,-1}) {
+        auto track=Track(4); PassingTimes times; TrafficWatch watch;
+        track.drivers[3].classId=2; track.drivers[3].estimatedLapTime=72;
+        auto f=At(0,{0,0,0,0}); f.state=4;
+        for(int k=-15;k<=55;++k) {
+            const double t=k*.2, m=1000+t*50, loss=sign*std::clamp((t-3)/2,0.,1.);
+            f.time=t+3;
+            auto place=[&](int i,double distance,int pos) {
+                auto& c=f.cars[i]; c.pct=distance/5000; c.classPosition=pos;
+            };
+            place(0,m-20*loss,2); place(1,m+50,1); place(2,m-40-30*loss,3);
+            place(3,m-150+std::max(t,0.)*20,1);
+            times.Update(track,f); watch.Update(track,f,times);
+            if(k==46) {
+                Check(watch.behind.showUntil>f.time && watch.ahead.showUntil<0,"only the completed pair is shown");
+                Close(watch.behind.change,-.2*sign,.001,"rear delta in seconds");
+            }
+        }
+        Check(watch.ahead.showUntil>f.time,"front result after the leader has been passed");
+        Close(watch.ahead.change,.4*sign,.001,"front delta in seconds");
+    }
     // Car 1 is 2 s ahead of car 0 on the uneven profile: lap distance alone says anything from 1.6 s to 2.4 s.
     auto s=Track(2); PassingTimes passes; const std::vector<double> offsets{2,0};
     for(int n=0;n<=60;++n) passes.Update(s,At(n/60.,offsets));

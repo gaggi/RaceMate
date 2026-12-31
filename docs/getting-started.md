@@ -1,6 +1,6 @@
 # Getting started
 
-[Documentation](README.md) · Next: [Layouts and settings](layouts-and-settings.md)
+[Documentation](README.md) · [Overlay reference](overlays.md) · [Troubleshooting](troubleshooting.md)
 
 ## Requirements
 
@@ -21,15 +21,17 @@ You can configure and preview RaceMate without an active iRacing session. Circle
 3. Place the executable in a folder you can write to, such as a dedicated RaceMate folder under your user account. Extract the ZIP first if you chose it.
 4. Launch RaceMate. There is no installer wizard.
 
-For example, the x64 release filename for version 0.5.2 is `RaceMate-v0.5.2-windows-x64.exe`. Local packages omit the `v`, as in `dist/x64/RaceMate-0.5.2-windows-x64.exe`.
+The file is named after its version, for example `RaceMate-v0.6.0-windows-x64.exe`.
 
-Keep the executable in a stable location if you enable **Start with Windows**. In-app updates need permission to replace that file; a user-writable folder avoids a manual replacement step.
+> [!TIP]
+> Keep the executable in a stable location if you enable **Start with Windows**. In-app updates need permission to replace that file; a user-writable folder avoids a manual replacement step.
 
 ## First setup with Preview
 
-![RaceMate Overlays page with preview controls and overlay rows](images/main-overlays.png)
-
-*The main window contains the Overlays, Race Control and Settings pages. This capture uses sample data.*
+<p align="center">
+  <img src="images/main-overlays.png" alt="RaceMate Overlays page with preview controls and overlay rows" width="820"><br>
+  <sub>The main window contains the Overlays, Race Control and Settings pages. This capture uses sample data.</sub>
+</p>
 
 1. Click the layout you want to arrange in the list, then **Preview** on its page. Its yellow **Preview** badge identifies sample data; each layout can be previewed independently.
 2. Enable the overlay types you want to use. **Track Map** is disabled by default.
@@ -52,13 +54,13 @@ Map previews use sample car locations. When official map geometry is unavailable
 3. Confirm that the status banner shows the track and session instead of Preview or the disconnected state.
 4. Drive complete laps to let fuel consumption and pace history accumulate.
 
-Most overlays remain available while spotting, watching replays or pausing playback. The reference car follows the camera when you are not driving. Fuel and weather history apply additional live-data checks, and **Pit Assist** is specifically for driving your own car.
+Most overlays remain available while spotting, watching replays or pausing playback. The reference car follows the camera when you are not driving. Fuel and weather history apply additional live-data checks, and **Pit Assist** and [Race Alerts](overlays.md#race-alerts) are for driving your own car.
 
 When iRacing disconnects, the overlays hide unless Preview is enabled. If you need different arrangements for driving and spotting, create [automatic layouts](layouts-and-settings.md#automatic-layouts).
 
 ## Everyday controls
 
-Global shortcuts move and hide the overlays, open the settings, step through Race Control events and enter your refuel in iRacing's pit menu, also while iRacing has the focus; **Ctrl + Alt + Shift + E** toggles Move mode. See [keyboard shortcuts](layouts-and-settings.md#keyboard-shortcuts) for the full list and how to change them. In settings lists, **Space** toggles a row and **Enter** opens its settings or expands it.
+Global shortcuts move and hide the overlays, open the settings, step through Race Control events and enter your refuel in iRacing's pit menu, also while iRacing has the focus; <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> toggles Move mode. See [keyboard shortcuts](layouts-and-settings.md#keyboard-shortcuts) for the full list and how to change them. In settings lists, **Space** toggles a row and **Enter** opens its settings or expands it.
 
 ## Closing, minimizing and quitting
 
@@ -77,3 +79,7 @@ Your preferences are stored separately from the executable:
 ```
 
 For backup, migration and removal, see [Layouts and settings](layouts-and-settings.md#settings-backup-and-reset). If something is missing on screen, start with [Troubleshooting](troubleshooting.md).
+
+---
+
+[All guides](README.md) · [Overlay reference](overlays.md) →

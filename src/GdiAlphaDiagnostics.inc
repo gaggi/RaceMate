@@ -127,7 +127,7 @@ int RunAlphaRegression() {
     std::ofstream report("build/qa/gdi-alpha-regression.txt");
     app.preview=true; app.edit=false; app.hidden=false; app.diagnostics=true;
     const std::atomic_bool cancel=false;
-    auto loaded=trackmap::Load(*trackmap::FindSource(353),L"build/qa/renderer-track-cache",cancel);
+    auto loaded=trackmap::Load(*trackmap::FindSource(353,"limerock 2019 gp"),L"build/qa/renderer-track-cache",cancel);
     if(!loaded.map) { report<<"map unavailable: FAIL\n"; return 2; }
     trackMap.geometry=std::move(loaded.map.geometry); trackMap.ready=trackMap.preview=true; ++trackMap.revision;
     // UnionOf builds a region from overlapping rectangles in one call: the same as combining them one by one.

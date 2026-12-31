@@ -4,14 +4,15 @@
 
 namespace rm {
 void PassingTimes::Reset() {
-    cars_.assign(MaxCars,Car{}); references_.clear(); times_.clear(); profiles_.clear(); points_=slots_=0; key_.clear(); session_=-1; time_=-1; metres_=0;
+    ++generation_; cars_.assign(MaxCars,Car{}); references_.clear(); times_.clear(); profiles_.clear(); points_=slots_=0; key_.clear(); session_=-1; time_=-1; metres_=0;
 }
 void PassingTimes::Update(const Session& s,const Frame& f) {
     if(!f.connected) { if(points_) Reset(); return; }
     if(!std::isfinite(f.time)) return;
     // A rewind (replay seek, new session) makes every stored pass meaningless.
-    if(!points_ || key_!=s.key || session_!=f.session || metres_!=s.trackMeters || f.time<time_) {
-        Reset(); key_=s.key; session_=f.session; metres_=s.trackMeters;
+    const bool wet=f.trackWetness>=3, replay=View(f)==ViewMode::Replay;
+    if(!points_ || wet!=wet_ || replay!=replay_ || key_!=s.key || session_!=f.session || metres_!=s.trackMeters || f.time<time_) {
+        Reset(); wet_=wet; replay_=replay; key_=s.key; session_=f.session; metres_=s.trackMeters;
         points_=std::clamp(s.trackMeters>0?static_cast<int>(std::lround(s.trackMeters/Spacing)):600,MinPoints,MaxPoints);
     }
     if(f.time==time_) return;
@@ -32,17 +33,19 @@ void PassingTimes::Update(const Session& s,const Frame& f) {
         // Frames without a position are bridged: iRacing briefly reports some driving cars as not in the world.
         if(!std::isfinite(car.pct) || car.pct<0 || car.pct>=1) continue;
         if(c.slot<0) { c.slot=slots_++; times_.resize(static_cast<size_t>(slots_)*n,-1); profiles_.resize(times_.size(),-1); } // Once per car and session.
+        c.raw=car.pct;
         const double dt=f.time-c.time;
         double travel=car.pct-c.pct; if(travel<-.5) travel+=1;
         const double metres=s.trackMeters>0?travel*s.trackMeters:travel*5000;
         if(!c.seen || dt<=0 || dt>1 || metres<-5 || metres>120*dt+5) {
             // Telemetry gap, going backwards or a jump (tow, reset): its earlier passes no longer join up.
-            Forget(c,f.time); c.seen=true; c.pct=car.pct; c.time=c.moved=f.time; continue;
+            Forget(c,f.time); c.speed=-1; c.seen=true; c.pct=car.pct; c.time=c.moved=f.time; continue;
         }
         // iRacing may switch from the formation lap to racing just after the line: the first seconds of a lap do
         // not spoil it, so the first racing lap becomes a profile.
         if(car.pit || car.towing || (car.surface>=0 && car.surface!=3) || (!racing && f.time-c.lapStart>5)) c.clean=false;
         if(car.pit) c.trailCount=0; // Pit lane driving says nothing about the pace on track.
+        if(metres>0 && s.trackMeters>0) c.speed=c.speed<0?metres/dt:c.speed+std::min(1.,dt*3)*(metres/dt-c.speed);
         if(travel<=0) {
             // Standing; small jitter backwards stays put. Standing 2 s (a spin, a stop) keeps the lap from the profile:
             // replayed later, the wait would be timed as driving.
@@ -86,7 +89,7 @@ double PassingTimes::Gap(int ahead,int behind) const {
     const double unknown=std::numeric_limits<double>::quiet_NaN();
     if(ahead<0 || ahead>=MaxCars || behind<0 || behind>=MaxCars || ahead==behind || !points_) return unknown;
     const auto& a=cars_[ahead]; const auto& b=cars_[behind];
-    if(!a.seen || !b.seen || a.slot<0) return unknown;
+    if(!a.seen || !b.seen || a.slot<0 || a.raw!=a.pct || b.raw!=b.pct) return unknown;
     const int n=points_; const int k=std::min(n-1,static_cast<int>(std::floor(b.pct*n)));
     const double point=static_cast<double>(k)/n,past=b.pct-point;
     double reached=a.pct-point; reached-=std::floor(reached);
@@ -165,11 +168,10 @@ double PassingTimes::Locate(int profile,double seconds) const {
 double PassingTimes::Reach(int profile,int from,int to) const {
     const double unknown=std::numeric_limits<double>::quiet_NaN();
     if(!HasProfile(profile) || from<0 || from>=MaxCars || to<0 || to>=MaxCars || !points_) return unknown;
-    const auto p=Curve(profile); const auto& a=cars_[from]; const auto& b=cars_[to];
+    const auto& a=cars_[from]; const auto& b=cars_[to];
     if(!a.seen || !b.seen) return unknown;
     if(from==to) return 0;
     // Forward from a to b; across the line the rest of the lap and the start of the next.
-    const double start=Into(p,a.pct),end=Into(p,b.pct);
-    return b.pct>=a.pct?std::max(0.,end-start):p.lapTime-start+end;
+    return Along(profile,a.raw,b.raw);
 }
 }

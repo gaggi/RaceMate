@@ -36,7 +36,7 @@ struct MetricText {
 // Overall-leader values do not follow the watched car and need no fuel samples. ownClass: the leader of your class.
 std::wstring LeaderDistanceValue(bool ownClass=false) {
     const auto& finish=Plan().prediction.finish; const double distance=ownClass?finish.classLeaderTotalDistance:finish.leaderTotalDistance;
-    return finish.valid && std::isfinite(distance) && distance>=0?L"~"+Format(distance,2):L"—";
+    return finish.valid && std::isfinite(distance) && distance>=0?EstimateMark()+Format(distance,2):L"—";
 }
 // The lap your car finishes on, the one the fuel plan counts; -1 without a forecast.
 int OwnFinishLaps() { const auto& finish=Plan().prediction.finish; return finish.valid?finish.ownLaps:-1; }
@@ -50,7 +50,7 @@ std::wstring WhiteFlagTimeValue() {
     const auto& p=Plan().prediction; const double seconds=p.finish.finalLapTimeLeft;
     if(!p.finish.valid || !std::isfinite(seconds) || seconds<0 || seconds>=604800) return L"—";
     const int rounded=static_cast<int>(std::lround(seconds));
-    return L"~"+(rounded<60?std::to_wstring(rounded)+L" s":FooterDuration(rounded));
+    return EstimateMark()+(rounded<60?std::to_wstring(rounded)+L" s":FooterDuration(rounded));
 }
 MetricText Metric(int metric,const Overlay* o=nullptr) {
     if(metric==OverlayNameMetric) return o?Name(*o):std::wstring(L"—");
@@ -67,7 +67,7 @@ MetricText Metric(int metric,const Overlay* o=nullptr) {
     case PitExitMetric: {
         const auto& r=PitExit();
         if(!r.valid) return {L"Pit exit ",L"—"};
-        return {L"Pit exit ",L"P"+std::to_wstring(r.classPosition),L" · ",Format(r.loss,0)+L" s"+(app.pitExitPartial?L"?":L"")};
+        return {L"Pit exit ",EstimateMark()+L"P"+std::to_wstring(r.classPosition),L" · ",Format(r.loss,0)+L" s"+(app.pitExitPartial?L"?":L"")};
     }
     case TrackLayoutMetric:
         if(app.preview && o && o->kind==TrackMapKind) return std::wstring(TrackMapPreviewName);
@@ -104,9 +104,9 @@ MetricText Metric(int metric,const Overlay* o=nullptr) {
             distance=forecast.finish.valid?forecast.finish.ownDistance:-1;
             progress=car && watched.lapCompleted>=0 && car->pct>=0?watched.lapCompleted+car->pct:-1;
         }
-        if(metric==LapsRemainingMetric) return distance>=0?MetricText(L"",L"~"+Format(distance),L" laps"):MetricText(L"—");
+        if(metric==LapsRemainingMetric) return distance>=0?MetricText(L"",EstimateMark()+Format(distance),L" laps"):MetricText(L"—");
         const int finish=s.totalLaps>0 && s.type!="Race"?s.totalLaps:(distance>=0 && progress>=0?static_cast<int>(std::ceil(progress+distance-1e-6)):-1);
-        return {L"Lap ",(current>0?std::to_wstring(current):L"—")+L" / "+(finish>=0?L"~"+std::to_wstring(std::max(current,finish)):L"—")};
+        return {L"Lap ",(current>0?std::to_wstring(current):L"—")+L" / "+(finish>=0?EstimateMark()+std::to_wstring(std::max(current,finish)):L"—")};
     }
     case SimTimeMetric: return {L"Sim ",FooterDuration(f.timeOfDay,true)};
     case SessionTypeMetric: return s.type.empty()?L"—":Wide(s.type);
@@ -130,6 +130,20 @@ MetricText Metric(int metric,const Overlay* o=nullptr) {
         return text;
     }
     case FuelAtFinishMetric: { const auto window=FuelWindow(); return {L"At finish ",SignedLitres(FuelAtFinish(window,BasisEstimate(Plan()).consumption))}; }
+    case LastSectorMetric: {
+        if(app.preview) return {L"S2 ",EstimateMark()+L"+0.14 s"};
+        if(View(f)!=ViewMode::Replay) for(int i=app.sectors.Count()-1;i>=0;--i) {
+            const double last=app.sectors.Latest(reference,i), best=app.sectors.ClassBest(reference,i);
+            if(last<=0) continue;
+            if(!app.sectors.Counted(reference,i) || best<=0) break;
+            return {L"S"+std::to_wstring(i+1)+L" ",EstimateMark()+L"+"+Format(std::max(0.,last-best),2)+L" s"};
+        }
+        return {L"Sector ",L"—"};
+    }
+    case ExtraFuelMetric: {
+        const auto spare=ExtraFuel();
+        return {L"Tires ",spare.empty()?L"—":spare};
+    }
     case HumidityMetric: return {L"Humidity ",std::isfinite(f.humidity) && f.humidity>=0?Format(f.humidity*100,0)+L" %":L"—"};
     case DeclaredWetMetric: { MetricText text; if(f.declaredWet) { text.parts[1]=L"DECLARED WET"; text.pill=RGB(140,198,255); } return text; }
     case BrakeBiasMetric: return {L"BB ",reference==f.player && (f.dialsKnown>>BrakeBiasDial&1) && std::isfinite(f.dials[BrakeBiasDial])?Format(f.dials[BrakeBiasDial],1):L"—"};

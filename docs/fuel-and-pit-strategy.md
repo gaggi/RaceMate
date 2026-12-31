@@ -2,7 +2,10 @@
 
 [Documentation](README.md) · [Overlay reference](overlays.md) · [Track Map](track-map.md)
 
-RaceMate derives strategy from observed telemetry. Your current fuel is measured; remaining distance, competitor range and pit exit positions are forecasts. Their assumptions matter most near a lap boundary or a fuel limit.
+**On this page:** [Consumption](#consumption-learning) · [Fuel plan](#reading-the-fuel-plan) · [Reserve](#fuel-reserve) · [Refuel shortcut](#refuel-shortcut) · [Finish forecasts](#finish-forecasts) · [Opponent fuel](#opponent-fuel-end-and-save) · [Pit exit](#pit-exit-estimate) · [Limits](#limits-to-keep-in-view)
+
+> [!IMPORTANT]
+> Your current fuel is measured. Remaining distance, competitor range and pit exit positions are **forecasts**. Their assumptions matter most near a lap boundary or a fuel limit.
 
 ## Consumption learning
 
@@ -14,13 +17,16 @@ Choose **Settings → Fuel strategy → Fuel use per lap**. **Avg 10** smooths o
 
 Consumption figures can also show the last lap, 3-lap and 5-lap averages, race average, minimum and maximum. These are selectable display figures; choosing a different visible figure does not replace the planning basis.
 
+If live telemetry skips more than two seconds, RaceMate excludes the affected lap from consumption learning. Earlier valid samples remain available. A refuel during that gap could otherwise make a lap look unusually economical.
+
 If consumption stays empty, finish complete green laps without visiting the pits or refueling. A blank value after a session/car change is expected until new valid evidence exists.
 
 ## Reading the fuel plan
 
-![Fuel panel 1.2 L short of the finish: refuel in orange with the alternative to save 0.09 L a lap, an open pit window and per-lap targets](images/fuel-save.png)
-
-*1.2 L short of the finish: one stop for +1.2 L, or 0.09 L less per lap; the **Target** row shows the same as a per-lap limit.*
+<p align="center">
+  <img src="images/fuel-save.png" alt="Fuel panel 1.2 L short of the finish: refuel in orange with the alternative to save 0.09 L a lap, an open pit window and per-lap targets" width="440"><br>
+  <sub>1.2 L short of the finish: one stop for +1.2 L, or 0.09 L less per lap; the <b>Target</b> row shows the same as a per-lap limit.</sub>
+</p>
 
 | Element | How to use it |
 | --- | --- |
@@ -45,7 +51,9 @@ Outside races (practice, qualifying, test drives) there is no finish to plan for
 
 When no stop is needed, **Refuel to finish** changes to fuel expected **at the finish**. For example, `+10.8 L` is a surplus, and the Stops Needed pill reads **NO STOP · +10.8 L**. The spare part of the tank bar is green. A small shortfall, up to a tenth of average consumption, can add an alternative such as `or save 0.09 L/lap`.
 
-![Fuel Calculator showing a predicted fuel surplus at the finish](images/fuel-surplus.png)
+<p align="center">
+  <img src="images/fuel-surplus.png" alt="Fuel Calculator showing a predicted fuel surplus at the finish" width="440">
+</p>
 
 Refuel numbers contain no margin beyond the reserve you set. They change with learned consumption, pace, race distance and the observed field; allow for that uncertainty when deciding a real fuel load.
 
@@ -64,14 +72,16 @@ Outside races, the laps on fuel ignore the reserve.
 
 ## Refuel shortcut
 
-**Ctrl + Alt + Shift + F**, or a button on your wheel assigned under **Settings → Shortcuts**, enters the Fuel Calculator's refuel in iRacing's pit menu, rounded up to whole litres:
+<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd>, or a button on your wheel assigned under **Settings → Shortcuts**, enters the Fuel Calculator's refuel in iRacing's pit menu, rounded up to whole litres:
 
 - While more stops are to come and the pit window is open, a full tank, so the stop fills it whenever you come in.
 - At the last stop, the shortfall to the finish; it stays the same while you drive on.
 - Otherwise too the shortfall to the finish, with your [reserve](#fuel-reserve), at the consumption you plan with.
 - With enough fuel to finish it unticks the fuel in the pit menu.
 
-It works while you are in the car. For 5 s the refuel card shows `pit menu: +12 L`, and the Adjustments overlay, if switched on, shows **Refuel +12 L**. Before enough laps are counted it says `waiting for laps` and sets nothing. iRacing caps the fuel at what fits in the tank. The amount stays as set; press the shortcut again after the plan has changed.
+In Preview the shortcut only displays the amount. During live driving it requires current telemetry. If **NO DATA** appears, the shortcut cannot send a command.
+
+The shortcut works while you are in the car. The refuel card and the Adjustments overlay first show the request, for example `48 L sent`, then `48 L set` once the pit menu confirms it. If the menu holds another amount, you see that amount. RaceMate does not try again by itself. Before enough laps are counted it says `waiting for laps` and sets nothing. iRacing caps the fuel at what fits in the tank. The amount stays as set; press the shortcut again after the plan has changed.
 
 ## Finish forecasts
 
@@ -83,7 +93,7 @@ Where each car is within its lap comes from iRacing's estimate (`CarIdxEstTime`)
 | Time left at leader's final lap | Projected race-clock time remaining when that leader starts the final lap |
 | Current / Expected Final Lap | Current and rounded finishing lap for your car or the watched car |
 | Estimated Laps Remaining | Remaining distance for the reference car |
-| Leader lap / Leader projected distance | The overall leader's current lap alongside its fractional projection, for example `Leader lap 70 / ~86.70` |
+| Leader lap / Leader projected distance | The overall leader's current lap alongside its fractional projection, for example `Leader lap 70 / 86.70` |
 
 The Fuel Calculator module **Your laps at finish** (off by default) shows the lap your car finishes on. When that is fewer laps than the leader, as when you are lapped, it adds in orange how many fewer, for example `2 laps fewer than leader`; in the strip layout it takes two cells, **YOUR LAPS 85** and **VS LEADER −2 laps**, or **lead lap** in green on the leader's lap. Refuel, Needed and the pit window are calculated from your own laps, not the leader's.
 
@@ -95,11 +105,16 @@ The leader metrics work before your fuel consumption is learned. They are availa
 
 ### Why a fractional lap matters
 
-Suppose the leader's pace is 162.5 seconds and its projected distance at expiry is `~19.08 laps`. The leader is projected to start lap 20 with roughly **13 seconds** on the clock. That is a forecast at current pace, not confirmation that the white flag has been shown.
+<details>
+<summary><b>Example with 13 seconds left</b></summary>
+
+Suppose the leader's pace is 162.5 seconds and its projected distance at expiry is `19.08 laps`. The leader is projected to start lap 20 with roughly **13 seconds** on the clock. That is a forecast at current pace, not confirmation that the white flag has been shown.
 
 A sufficiently long stop can remove that extra lap for the current leader. Another contender may still reach the line before expiry and preserve the longer race, so subtracting one lap based on one car alone is unreliable.
 
 The [leader-stop scenarios document](leader-stop-scenarios.md) describes a proposed explicit assumption model. That proposal is **not an available scenario selector** in the current interface.
+
+</details>
 
 ## Opponent fuel: END and SAVE
 
@@ -130,7 +145,7 @@ You can display it as:
 - The Standings **Pit exit row**, disabled by default, with independently selected surrounding rows.
 - A blue **PIT** ring on the Track Map.
 
-The estimate reports class position, the car ahead at the predicted rejoin and total time lost. It assumes the field keeps its current pace and counts cars whose progress remains ahead after the loss. The rejoin point is where your car was that long ago on its own last clean lap (see the Relative's lap profiles in [Overlays](overlays.md)), so slow corners and fast straights fall where they are; before that lap exists, iRacing's estimates of cars in your class at their positions, else lap distance at your pace. A share of the lap's time is never taken for a share of its distance.
+The estimate reports class position, the car ahead at the predicted rejoin and total time lost. It assumes the field keeps its current pace and counts cars whose progress remains ahead after the loss. The rejoin point is where your car was that long ago on its own last clean lap (see the Relative's lap profiles in [Overlays](overlays.md)), so slow corners and fast straights fall where they are; before that lap exists, iRacing's estimates of cars in your class at their positions, else lap distance at your pace. With a clean lap available, the map position and the gap to the nearest class rival use the same time profile.
 
 ### Pit lane loss
 
@@ -142,23 +157,36 @@ Under **Settings → Pit stop estimate → Pit lane loss**, set a fixed value if
 
 ### Planned service
 
-![Settings for track-specific pit lane loss and car-specific service times](images/pit-stop-settings.png)
+<p align="center">
+  <img src="images/pit-stop-settings.png" alt="Settings for track-specific pit lane loss and car-specific service times" width="820">
+</p>
 
-Service is read from the current pit menu: requested fuel, tire flags and repairs. Fuel is capped at what fits in the tank. The implementation uses the session's `DCRuleSet`: under default rules tires and repairs follow fueling; under IMSA rules service runs together.
+Service is read from the current pit menu: requested fuel, tire flags and repairs. Fuel is capped at what fits in the tank. RaceMate uses the session's `DCRuleSet`. Default service runs fuel first. For [supported IMSA, NEC and DTM cars](https://support.iracing.com/support/solutions/articles/31000179080-series-specific-sporting-regulations-branding), fuel and tire work overlap.
 
-Two wheel guns service a pair at once, so one tire takes as long as two, and three as long as four.
+| Display | Meaning |
+| --- | --- |
+| `+12 L · +0 s` | Twelve more litres fit without making the stop longer |
+| `P5–P7 (±2 s)` | Your class position if the stop takes two seconds less or more |
+| **OPEN · BY L17** | You can stop now and up to lap 17 |
+| **BOX NOW** | This is the last possible lap |
+
+**Extra litres** appear on the refuel card and as the header or footer metric **Extra litres during tire service**. RaceMate needs fuel and tires in the pit menu, no mandatory repairs and a measured or manually entered refuel rate. It never changes the menu.
+
+> **Example.** At 3 L/s, a 20-second tire change leaves time for 60 L. With 48 L requested and room for 60 L in the tank, 12 L more fit in the same time.
+
+**Tire times.** Two wheel guns service a pair at once, so one tire takes as long as two, and three as long as four.
 
 | Built-in four-tire estimate | Time |
 | --- | --- |
 | GT3 | 20 s |
-| GT3 under DTM rules | 7 s |
+| GT3 under DTM rules | 7 s ([7.5 s for the 488 GT3 Evo, Ford GT GT3 and MP4-12C](https://support.iracing.com/support/solutions/articles/31000179517)) |
 | GT4 | 35 s |
 | TCR | 40 s |
 | GTE, GT1 and LMP1 | 20 s |
 
 These are the defaults encoded in this version, not a live lookup of simulator rules. For other cars or an override, enter **Service times**. Refueling is measured at your own stop or entered manually. Until a rate is known, RaceMate assumes **3 L/s**, or **1.5 L/s under NEC rules**. Times/rates are stored per car and rule set.
 
-Service components with unknown durations contribute zero and mark the estimated loss with `?`. Set the missing inputs before treating the displayed position as a reliable comparison.
+If tires are requested and their service time is missing, RaceMate leaves that time out, appends `?` to the loss and hides the position range. This warning stays visible even when estimate marks are off. Set the tire time under **Service times** to include the full stop.
 
 ## Limits to keep in view
 
@@ -169,3 +197,7 @@ Service components with unknown durations contribute zero and mark the estimated
 - iRating change is an estimate for the current order, not a published result.
 
 For unexpected blanks or abrupt changes, see [Troubleshooting](troubleshooting.md#fuel-and-strategy-values-are-missing).
+
+---
+
+← [Layouts and settings](layouts-and-settings.md) · [All guides](README.md) · [Track Map](track-map.md) →

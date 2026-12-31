@@ -6,7 +6,9 @@ RaceMate estimates split times from observed telemetry. These are local interpol
 
 ## Track Map
 
-![Lime Rock map coloured by sector: green personal best, purple class best, yellow slower](images/track-map-sectors.png)
+<p align="center">
+  <img src="images/track-map-sectors.png" alt="Lime Rock map coloured by sector: green personal best, purple class best, yellow slower" width="440">
+</p>
 
 Enable **Overlays → Track Map → Sectors and mini-sectors → Show sectors** to reveal **Sector detail** and the **Sector colours** key. Select **Sectors** for iRacing's splits or **Mini-sectors** to divide each official sector into three equal distances along the lap. Circle and Line support the same display.
 
@@ -25,9 +27,15 @@ Segments follow the same lap rule as the tables (below). The map has no opponent
 
 The official SVG projection retains its existing accuracy limits: lap-distance fractions are mapped to drawing arc length, which may not line up exactly with simulator distance. The colouring follows that same projection.
 
+## Latest sector in a header or footer
+
+Choose **Last sector vs class best** for a header or footer. For example, `S2 +0.14 s` means the reference car completed sector two 0.14 seconds slower than the best observed time in its class. The comparison uses full sectors even when mini-sectors are visible. A dash means the latest split did not qualify, there is no class reference or you are watching a replay.
+
 ## Relative and Standings
 
-![Standings with one column per sector](images/standings-sectors.png)
+<p align="center">
+  <img src="images/standings-sectors.png" alt="Standings with one column per sector" width="698">
+</p>
 
 In each overlay's **Columns** section, enable **Sector times**. Expand it and choose **iRacing Sectors** (S1, S2, S3 …) or **3 mini-sectors per sector** (S1.1, S1.2, S1.3, S2.1 …) under **Sector detail**. Drag the columns as a group. Use **Show** to choose a comparison.
 
@@ -49,7 +57,9 @@ Pit stops do not hide times: the in-lap's last sector and the out-lap's first se
 
 ## Race Control
 
-![Race Control standings with sector columns on their pace colours](images/race-control-sectors.png)
+<p align="center">
+  <img src="images/race-control-sectors.png" alt="Race Control standings with sector columns on their pace colours" width="820">
+</p>
 
 Enable **Race Control → Standings columns → Sector times** and expand the row. Under **Sector detail**, choose **iRacing Sectors** or **3 mini-sectors per sector**. The standings get one column per sector (S1, S2 …) with the same lap rule and pace colours as Relative and Standings: a completed time sits on its colour, a sector not yet completed this lap is a grey dash. Each column sorts by its own header; cars without a time in it go last.
 
@@ -72,3 +82,7 @@ Timing runs on every telemetry frame while iRacing is connected (about 2 µs a f
 Each map caches its base bitmap and a sparse mask of the actual road. Geometry-to-sector assignment runs only on layout, geometry, size or relevant style changes. Colour changes reuse that assignment. If the colours stay the same, the composed bitmap is reused. Changes to the reference car or session records trigger colour checks; ordinary slower splits by unrelated cars do not invalidate the map. Moving markers still follow the normal overlay refresh rate. The more expensive initial mask preparation is not part of the cached-refresh benchmark.
 
 See [Development](development.md). `RaceMateTests --benchmark-sectors` measures frame construction plus timing for 60 and 128 cars. Tests cover early split publication, the lap rule (new S1 clears S2/S3, out laps starting at S2), late and early lap counters at the line, class records under a local yellow, personal/class colours, independent mini records, partial observations and invalidation. GUI diagnostics capture full/mini sectors in all three map layouts, transparent maps at different sizes/opacities, and one column per sector and mini-sector in all three tables. These checks do not replace a live iRacing drive.
+
+---
+
+← [Track Map](track-map.md) · [All guides](README.md) · [Race Control](race-control.md) →

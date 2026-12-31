@@ -95,6 +95,7 @@ std::wstring OverlayTitle(const Overlay& o) {
     return Name(o);
 }
 void ShowPage(Page page,Overlay* overlay=nullptr) {
+    if(page==Page::Overlay && overlay && (ui.page!=page || ui.overlay!=overlay)) overlay->alertSample=-1;
     ui.page=page; if(overlay) ui.overlay=overlay;
     if(page==Page::Overlay) {
         SetWindowTextW(ui.title,OverlayTitle(*ui.overlay).c_str()); SetWindowTextW(ui.hint,L"");
@@ -385,7 +386,7 @@ void CopyColumns(const Overlay& from,Overlay& to) {
     t.driverColumns=f.driverColumns; t.extraColumns=f.extraColumns; t.driverShortView=f.driverShortView; t.driverFlags=f.driverFlags;
     t.showPosition=f.showPosition; t.showNumber=f.showNumber; t.showGap=f.showGap; t.showDriver=f.showDriver; t.showStatus=f.showStatus; t.teamStatus=f.teamStatus; t.nameFormat=f.nameFormat; t.columnHeaders=f.columnHeaders;
     t.classColors=f.classColors; t.brandLogo=f.brandLogo; t.brandName=f.brandName; t.gapSigns=f.gapSigns; t.interval=f.interval; t.sectorParts=f.sectorParts;
-    t.sectorGap=f.sectorGap; t.topSpeedSession=f.topSpeedSession;
+    t.sectorGap=f.sectorGap; t.topSpeedLap=f.topSpeedLap; t.topSpeedSession=f.topSpeedSession;
     if(from.kind==to.kind) { t.best=f.best; t.last=f.last; }
     if(from.kind==to.kind && to.kind==RelativeKind) t.classPositions=f.classPositions;
     if(from.kind==to.kind && to.kind==StandingsKind) { t.laps=f.laps; t.gained=f.gained; }

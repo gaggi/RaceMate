@@ -41,6 +41,9 @@ RaceMate opens shared memory for reading. Race Control uses iRacing's Windows br
 | [`src/SpoutOutput.cpp`](../src/SpoutOutput.cpp), [`src/SpoutPixels.cpp`](../src/SpoutPixels.cpp) | Per-overlay Spout2 senders and pixel conversion for OBS |
 | [`src/Telemetry.h`](../src/Telemetry.h), [`src/Telemetry.cpp`](../src/Telemetry.cpp) | Shared-memory protocol, connection, variable lookup, stable frame copy and session parsing |
 | [`src/Prediction.cpp`](../src/Prediction.cpp) | Race finish projection and opponent fuel status |
+| [`src/PassingTimes.cpp`](../src/PassingTimes.cpp), [`src/PaceProfiles.inc`](../src/PaceProfiles.inc) | Passage times, current pace and stored class references by track layout and wetness |
+| [`src/TrafficWatch.cpp`](../src/TrafficWatch.cpp) | Faster-class groups, measured rival intervals and local slow-car detection shared by Relative instances |
+| [`src/GapTrace.inc`](../src/GapTrace.inc) | Optional in-memory history and CSV export for sudden changes and bookmarks |
 | [`src/PitStop.cpp`](../src/PitStop.cpp) | Learned pit loss, refuel rate, planned service and rejoin predictions |
 | [`src/RaceControl.h`](../src/RaceControl.h), [`src/RaceControl.cpp`](../src/RaceControl.cpp) | Event recording and camera/replay message construction |
 | [`src/main.cpp`](../src/main.cpp) | Application state, overlay settings, model caches, rendering, telemetry tick and process/window lifecycle |
@@ -49,7 +52,7 @@ RaceMate opens shared memory for reading. Race Control uses iRacing's Windows br
 | [`src/RaceControl.inc`](../src/RaceControl.inc), [`src/RaceControlFields.inc`](../src/RaceControlFields.inc), [`src/RaceControlPage.inc`](../src/RaceControlPage.inc) | Race Control window, fields, sorting, filters and replay interaction |
 | [`src/GeneralPage.inc`](../src/GeneralPage.inc), [`src/Settings.inc`](../src/Settings.inc) | Global settings, shortcut editing and Windows startup registration |
 | [`src/TrackMap.cpp`](../src/TrackMap.cpp), [`src/TrackMap.h`](../src/TrackMap.h) | SVG interpretation and geometric projection |
-| [`src/TrackMapLoader.cpp`](../src/TrackMapLoader.cpp), [`src/TrackMapSources.inc`](../src/TrackMapSources.inc) | Official asset retrieval, cache handling and generated layout index |
+| [`src/TrackMapLoader.cpp`](../src/TrackMapLoader.cpp) | Official asset retrieval, alternate year folders and per-layout cache handling |
 | [`src/TrackMap.inc`](../src/TrackMap.inc), [`src/TrackMapScene.inc`](../src/TrackMapScene.inc), [`src/TrackMapLabels.inc`](../src/TrackMapLabels.inc), [`src/TrackMapPage.inc`](../src/TrackMapPage.inc) | Map runtime, scenes, labels and user controls |
 | [`src/update`](../src/update), [`src/Updates.inc`](../src/Updates.inc) | GitHub release parsing, downloads, executable replacement and update UI |
 | [`src/ui`](../src/ui) | Native reusable list, page, navigation, editor and background-task components |
@@ -71,6 +74,16 @@ The application tick updates shared histories and invalidates/caches derived res
 
 Model histories distinguish driving, live spectating and historical replay. Fuel consumption and opponent stint evidence do not learn from replay movement. Weather collection pauses for historical footage. Incident points arriving through live session info remain associated with live session time.
 
+### Timing and traffic
+
+Relative orders cars and evaluates driving times using current positions. The passage history filters small backward movements separately. Its generation changes when timing resets, so matching stored references load again after a session change, reconnect or rewind. A change across the **Very Lightly Wet** threshold also resets the history. Replay laps cannot update the stored files.
+
+TrafficWatch samples at about 5 Hz. For a slow car it checks multiple positions on the racing surface and compares speed with 38% of the reference speed over a local 30 m section. Without a usable profile the threshold is 3 m/s. Group tracking uses the full set of approaching cars before display limits.
+
+Traffic delta tracks each traffic car separately against the direct class neighbour ahead and behind. Each pair starts with a measured passage gap on approach. The traffic car must clear both cars by over five metres in the corresponding order. The front delta is the increase in the gap to the leader of the pair. The rear delta reverses the sign so a shrinking lead is a loss. Both measurements use the same rival. Comparisons expire after 45 seconds or on a break in continuity. The display retains the most recent qualifying change on each side for four seconds.
+
+Race Alerts and Relative consume the same watch. Relative stores three switches. Race Alerts stores only `TrafficDelta` and `SlowWarning` and ignores legacy `GroupInfo` values. `RaceNotice` selects the highest-priority enabled message for each window. Editor samples do not write to the watch.
+
 ## Rendering and scheduling
 
 `TelemetryPump` reads iRacing on a thread of its own. It waits for iRacing's data-valid event (`Local\IRSDKDataValidEvent`), so it reads each of iRacing's 60 frames a second as it appears, copies it and posts a message to the main window; the main thread takes the newest frame, never a queue, and runs the analyses on it. Session YAML is parsed on that thread too. A window timer would only fire in steps of about 15.6 ms: a 50 ms timer gave 16 ticks a second, not 20.
@@ -82,6 +95,12 @@ Overlay content becomes a list of draw commands. RaceMate compares scenes, retai
 Maps additionally cache static map bitmaps by overlay/size/style, prepared geometry, marker graphics and label text. Moving cars are blended into a copy of the map area. Transparent-map mode uses per-pixel alpha, while the framed panel uses normal overlay opacity.
 
 Normal startup requests idle process priority and execution-speed power throttling (EcoQoS). This is a scheduling preference, not a fixed CPU or latency guarantee. Use the profiler and benchmarks to measure a specific workload.
+
+### OBS output
+
+OBS output reuses the image drawn for the screen. Only changed images are submitted, at the overlay's configured update rate. The UI copies changed source spans into a reusable pending canvas. A worker converts those spans into a persistent export buffer, updates its persistent Direct3D texture, and sends it through Spout. Pending updates retain all dirty regions even when several frames are merged. Uploads use the bounding rectangle of those regions; the rectangle can include unchanged pixels between them.
+
+Premultiplied background-only output at full export opacity requires no alpha conversion. Other modes use opacity and reciprocal lookup tables. Rounded-corner masks are cached until geometry changes. Export preparation still has a CPU cost; it is not a zero-copy path. With no OBS output enabled at startup, no worker or DirectX device is created. Closing all sources releases their GPU resources. The selected alpha mode is saved as `SpoutAlphaMode` in the overlay's INI section; the diagnostic environment variable `RACEMATE_SPOUT_ALPHA` accepts `premultiplied` or `straight` and overrides it.
 
 ## Persistence and layout selection
 
@@ -102,6 +121,7 @@ Every layout whose condition matches the current situation runs at the same time
 | `%LOCALAPPDATA%\RaceMate\settings.ini` | User preferences, layouts, placements and pit timing values |
 | `%LOCALAPPDATA%\RaceMate\pace\v1` | Stored clean lap profiles for Relative gap estimates |
 | `%LOCALAPPDATA%\RaceMate\trackmaps\v1\<TrackID>` | Official downloaded map layers and cache metadata |
+| `%LOCALAPPDATA%\RaceMate\gap-trace.csv` | Latest batch of [optional gap diagnostics](layouts-and-settings.md#gap-diagnostics) |
 | `%LOCALAPPDATA%\RaceMate\profile.txt` | Latest profiling interval when `--profile` is enabled |
 | Temporary `RaceMate-updates/<process-id>` directory | Downloaded update and helper files |
 | Current-user Windows Run key | Optional launch at sign-in |

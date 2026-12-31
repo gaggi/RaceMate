@@ -23,6 +23,7 @@ public:
     // previous lap's S2 and S3; a lap begun after the pits starts at the first split it completes.
     // Full sectors and mini-sectors each follow their own latest split.
     double Latest(int car,int sector,int part=-1) const;
+    bool Counted(int car,int sector) const;
     // Purple: fastest observed in the car's class this session. Splits with a pit visit, an off-track, an incident
     // or under caution are shown but never records: yellow.
     Pace Status(int car,int sector,int part=-1) const;

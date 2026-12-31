@@ -70,6 +70,7 @@ DrivingIndicators IndicatorTracker::Update(const Session& s, const Frame& f, con
             else if(ratio<baseline*1.03) baseline+=(ratio-baseline)*.02;
         }
     }
+    if(gear && ratios_[gear]>0) state_.learnedGears|=1u<<gear;
     // Learn the transmission ratio once. Only the trigger and its 60% release
     // threshold vary by setting. A lateral slide has the same trigger for all.
     for(int i=0;i<SpinLevels;++i) {
@@ -170,15 +171,19 @@ bool TimeShare(const Driver& driver,const Car& car,double fallback,double& share
 // Seconds the car ahead (by lap position) leads the one behind, within one lap. Measured passes first. Before
 // they exist both cars go on one scale: the same class's estimate for both, else lap distance for both. A time
 // share minus a distance share, or two classes' time shares, can come out as anything.
-double LapGap(const PassingTimes* passes,const Driver& ahead,const Car& a,const Driver& behind,const Car& b,double lap) {
-    if(passes) { const double measured=passes->Gap(ahead.index,behind.index); if(std::isfinite(measured)) return measured; }
+double LapGap(const PassingTimes* passes,const Driver& ahead,const Car& a,const Driver& behind,const Car& b,double lap,Row::GapSource* source=nullptr) {
+    if(passes) {
+        const double measured=passes->Gap(ahead.index,behind.index);
+        if(std::isfinite(measured)) { if(source) *source=Row::GapSource::Measured; return measured; }
+    }
+    if(source) *source=Row::GapSource::Estimate;
     if(!ValidTime(lap)) return std::numeric_limits<double>::quiet_NaN();
     double distance=a.pct-b.pct; distance-=std::floor(distance);
     double share=distance,first=0,second=0;
     if(ahead.classId==behind.classId && TimeShare(ahead,a,lap,first) && TimeShare(behind,b,lap,second)) {
         share=first-second; share-=std::round(share-distance); // The same side as the cars are on track.
         // Estimates against the order on track (sampled a moment apart): the distance rather than a zero gap.
-        if(share<0) share=distance;
+        if(share<=0 || distance==0) share=distance;
     }
     return std::max(0.0,share)*lap;
 }
@@ -196,9 +201,9 @@ double ReachGap(const PassingTimes* passes,const Driver& ahead,const Car& a,cons
     if(passes) {
         // Its own lap first; the class search only when it has none.
         // Then the class's lap of this session, then one stored from an earlier session as a start reference.
-        int profile=behind.index; double reach=passes->Reach(profile,behind.index,ahead.index);
-        if(!std::isfinite(reach)) { profile=passes->ClassProfile(behind.classId); reach=passes->Reach(profile,behind.index,ahead.index); }
-        if(!std::isfinite(reach)) { profile=passes->StoredProfile(behind.classId); reach=passes->Reach(profile,behind.index,ahead.index); }
+        int profile=behind.index; double reach=passes->Along(profile,b.pct,a.pct);
+        if(!std::isfinite(reach)) { profile=passes->ClassProfile(behind.classId); reach=passes->Along(profile,b.pct,a.pct); }
+        if(!std::isfinite(reach)) { profile=passes->StoredProfile(behind.classId); reach=passes->Along(profile,b.pct,a.pct); }
         if(std::isfinite(reach)) {
             const auto pace=passes->PaceAgainst(profile,behind.index);
             if(source) { source->gapPace=pace.ratio; source->gapPaceLimited=pace.limited; }
@@ -211,17 +216,22 @@ double ReachGap(const PassingTimes* passes,const Driver& ahead,const Car& a,cons
     double first=0,second=0;
     if(std::isfinite(measured)) {
         // Capped near the estimate: where the car ahead crawled or stopped, the measurement says how slow it was.
-        // A cap rather than a switch, so the value never jumps when it starts to apply. iRacing's estimate for one
-        // class allows little over it; lap distance at the average pace, coarse in slow corners, far more.
+        // Use the tighter cap only when there is a compatible, nonzero time difference.
         const double estimate=LapGap(nullptr,ahead,a,behind,b,pace);
         if(!std::isfinite(estimate)) return from(Row::GapSource::Measured,measured);
-        const bool timed=ahead.classId==behind.classId && TimeShare(ahead,a,pace,first) && TimeShare(behind,b,pace,second);
+        const bool timed=ahead.classId==behind.classId && TimeShare(ahead,a,pace,first) && TimeShare(behind,b,pace,second) && first!=second;
+        // The passage was at the leading class's pace. Express it at the trailing class's pace.
+        const bool scale=ahead.classId!=behind.classId && ValidTime(ahead.estimatedLapTime) && ValidTime(behind.estimatedLapTime);
+        const double seconds=scale?measured*behind.estimatedLapTime/ahead.estimatedLapTime:measured;
         const double cap=timed?estimate*1.1+.2:estimate*2.5+.2;
-        return measured<=cap?from(Row::GapSource::Measured,measured):from(Row::GapSource::Capped,cap);
+        // A small fraction of lap distance can legitimately take a long time in a hairpin.
+        if(seconds>cap && (timed || a.pit || passes->Crawling(ahead.index))) return from(Row::GapSource::Capped,cap);
+        return from(scale?Row::GapSource::Estimate:Row::GapSource::Measured,seconds);
     }
     return from(Row::GapSource::Estimate,LapGap(nullptr,ahead,a,behind,b,pace));
 }
-double LiveGap(const Session& s,const Frame& f,const Row& ahead,const Row& behind,const PassingTimes* passes) {
+double LiveGap(const Session& s,const Frame& f,const Row& ahead,const Row& behind,const PassingTimes* passes,Row::GapSource& source) {
+    source=Row::GapSource::None;
     if(ahead.driver.index==behind.driver.index) return 0;
     if(!OnCircuit(ahead.car) || !OnCircuit(behind.car)) return std::numeric_limits<double>::quiet_NaN();
     const double apart=Progress(ahead.car)-Progress(behind.car);
@@ -229,7 +239,7 @@ double LiveGap(const Session& s,const Frame& f,const Row& ahead,const Row& behin
     double pace=DriverLapTime(s,f,ahead.driver.index);
     if(!ValidTime(pace)) pace=DriverLapTime(s,f,behind.driver.index);
     const int laps=static_cast<int>(std::floor(apart));
-    const double part=LapGap(passes,ahead.driver,ahead.car,behind.driver,behind.car,pace);
+    const double part=LapGap(passes,ahead.driver,ahead.car,behind.driver,behind.car,pace,&source);
     if(std::isfinite(part) && (!laps || ValidTime(pace))) return laps*std::max(0.0,pace)+part;
     // Nearby same-class estimates can already provide seconds before a first lap.
     if(!laps && ahead.driver.classId==behind.driver.classId && ahead.car.estTime>0 && behind.car.estTime>0 && ahead.car.pct>=behind.car.pct)
@@ -750,10 +760,11 @@ std::vector<Row> Relative(const Session& s, const Frame& f, int count, bool ownC
     // is timed at its own pace where known.
     auto gap=[&](Row& row,bool isAhead) {
         const auto& d=row.driver; const auto& c=row.car;
-        if(d.paceCar) { row.gap=-distance(row)*lapTime; return; } // By the lap fraction at your lap time.
+        if(d.paceCar) { row.gap=ValidTime(lapTime)?-distance(row)*lapTime:std::numeric_limits<double>::quiet_NaN(); row.gapSource=Row::GapSource::Estimate; return; } // By the lap fraction at your lap time.
         if(isAhead) row.gap=-ReachGap(passes,d,c,*me,mine,lapTime,&row);
         else { const double pace=DriverLapTime(s,f,d.index); row.gap=ReachGap(passes,*me,mine,d,c,ValidTime(pace)?pace:lapTime,&row); }
-        if(!std::isfinite(row.gap) && d.classId==me->classId && c.estTime>0 && mine.estTime>0 && std::abs(c.pct-mine.pct)<.5) row.gap=mine.estTime-c.estTime;
+        if(!std::isfinite(row.gap) && d.classId==me->classId && c.estTime>0 && mine.estTime>0 && std::abs(c.pct-mine.pct)<.5 &&
+           (isAhead?c.estTime>mine.estTime:c.estTime<mine.estTime)) row.gap=mine.estTime-c.estTime;
     };
     for(auto& row:ahead) gap(row,true);
     for(auto& row:behind) gap(row,false);
@@ -811,7 +822,7 @@ std::vector<Row> Standings(const Session& s, const Frame& f, int count, bool own
         }
         const auto leader=rows.front();
         for(auto& row:rows) {
-            if(gaps && !std::isfinite(row.gap)) row.gap=LiveGap(s,f,leader,row,nullptr);
+            if(gaps && !std::isfinite(row.gap)) row.gap=LiveGap(s,f,leader,row,nullptr,row.gapSource);
             if(ownClass && std::isfinite(row.gap) && std::isfinite(leader.gap)) row.gap=std::max(0.0,row.gap-leader.gap);
             if(row.car.lap >= 0 && leader.car.lap >= 0 && row.car.pct >= 0 && leader.car.pct >= 0)
                 row.lapDifference=std::max(0,static_cast<int>(std::floor(leader.car.lap+leader.car.pct-row.car.lap-row.car.pct)));
@@ -851,7 +862,10 @@ std::vector<StandingsGroup> SelectStandings(const Session& s, const Frame& f, co
         if(options.separateClasses && !rows.empty()) {
             const auto leader=rows.front();
             for(auto& row:rows) {
-                if(std::isfinite(row.gap) && std::isfinite(leader.gap)) row.gap=std::max(0.0,row.gap-leader.gap);
+                if(std::isfinite(row.gap) && std::isfinite(leader.gap)) {
+                    row.gap=std::max(0.0,row.gap-leader.gap);
+                    if(leader.ApproximateGap()) row.gapSource=Row::GapSource::Estimate;
+                }
                 row.lapDifference=0;
                 if(s.type=="Race" && row.car.lap>=0 && leader.car.lap>=0 && row.car.pct>=0 && leader.car.pct>=0)
                     row.lapDifference=std::max(0,static_cast<int>(std::floor(leader.car.lap+leader.car.pct-row.car.lap-row.car.pct)));
@@ -859,13 +873,16 @@ std::vector<StandingsGroup> SelectStandings(const Session& s, const Frame& f, co
         }
         if(s.type=="Race" && options.liveGaps && !rows.empty()) {
             const auto leader=rows.front();
-            for(auto& row:rows) { row.gap=LiveGap(s,f,leader,row,passes); row.lapDifference=OnCircuit(leader.car) && OnCircuit(row.car)?std::max(0,static_cast<int>(std::floor(Progress(leader.car)-Progress(row.car)))):0; }
+            for(auto& row:rows) { row.gap=LiveGap(s,f,leader,row,passes,row.gapSource); row.lapDifference=OnCircuit(leader.car) && OnCircuit(row.car)?std::max(0,static_cast<int>(std::floor(Progress(leader.car)-Progress(row.car)))):0; }
         }
         // Calculate against the actual preceding car before hiding unselected rows.
         for(size_t i=1;i<rows.size();++i) {
             auto& row=rows[i]; const auto& ahead=rows[i-1];
-            if(s.type=="Race" && options.liveGaps) row.interval=LiveGap(s,f,ahead,row,passes);
-            else if(std::isfinite(row.gap) && std::isfinite(ahead.gap) && row.gap>=ahead.gap) row.interval=row.gap-ahead.gap;
+            if(s.type=="Race" && options.liveGaps) row.interval=LiveGap(s,f,ahead,row,passes,row.intervalSource);
+            else if(std::isfinite(row.gap) && std::isfinite(ahead.gap) && row.gap>=ahead.gap) {
+                row.interval=row.gap-ahead.gap;
+                if(row.ApproximateGap() || ahead.ApproximateGap()) row.intervalSource=Row::GapSource::Estimate;
+            }
             if(s.type=="Race" && row.car.lap>=0 && ahead.car.lap>=0 && row.car.pct>=0 && ahead.car.pct>=0)
                 row.intervalLaps=std::max(0,static_cast<int>(std::floor(ahead.car.lap+ahead.car.pct-row.car.lap-row.car.pct)));
         }
@@ -1014,6 +1031,10 @@ void FuelCalculator::Update(const Session& s, const Frame& f, bool excludeYellow
         anchored_=true; dirty_=partial_=!observedStart; caution_=false; lap_=f.lapCompleted; fuel_=f.fuel; previousFuel_=f.fuel; time_=f.time;
         preStartTime_=-1;
     }
+    // Discard incomplete live laps even if a missed refill left the level below its previous sample.
+    if(lastFrame_>=0 && (f.tick>=0 || continuous_) && f.time-lastFrame_>2) dirty_=true;
+    continuous_=lastFrame_>=0 && f.time>lastFrame_ && f.time-lastFrame_<=1;
+    lastFrame_=f.time;
     dirty_ = dirty_ || f.pit || f.inStall || caution || f.fuel > previousFuel_ + 0.05;
     caution_ = caution_ || neutralized;
     if (f.lapCompleted != lap_) {
@@ -1076,9 +1097,13 @@ void LapTimes::Update(const Session& s, const Frame& f, const ClassBests* classB
     if(f.lapCompleted<0) { anchored_=false; ClearSplits(); return; }
     // A full-course caution or red flag; a local yellow slows a lap too little to leave it out.
     const bool neutralized=(f.flags & (SessionFlag::Caution | SessionFlag::CautionWaving | SessionFlag::Red))!=0;
+    const bool off=f.player>=0 && f.player<MaxCars && f.cars[f.player].surface==0;
+    const bool points=f.incidentsKnown && incidents_>=0 && f.incidents>incidents_;
+    incidents_=f.incidentsKnown?f.incidents:-1;
+    invalid_=invalid_ || off || points;
     if(lap_>=0 && f.lapCompleted==lap_+1) {
         // The line: every lap completed is listed, measured from line to line when it was seen whole.
-        Record(f,f.lapCompleted,previousLast,classBests);
+        Record(f,f.lapCompleted,previousLast,classBests); invalid_=off;
         lap_=f.lapCompleted; anchored_=true; partial_=false; start_=f.time; dirty_=pitNow; caution_=neutralized; interrupted_=false;
         ClearSplits(); previousPct_=f.lapPct; previousTime_=f.time; previousDeltas_=f.deltas;
         return;
@@ -1086,7 +1111,7 @@ void LapTimes::Update(const Session& s, const Frame& f, const ClassBests* classB
     if(lap_<0 || f.lapCompleted!=lap_) {
         // Joined mid-lap, or laps rewound or skipped: only iRacing can time the lap underway. Laps rewound are taken
         // off the list; they are driven again.
-        const bool joined=lap_<0;
+        const bool joined=lap_<0; invalid_=off;
         if(joined) { dirty_=false; caution_=false; }
         interrupted_=!joined; anchored_=false; lap_=f.lapCompleted; ClearSplits();
     }
@@ -1127,7 +1152,7 @@ void LapTimes::Split(const Frame& f, const ClassBests* classBests) {
 void LapTimes::Record(const Frame& f, int lap, double previousLast, const ClassBests* classBests) {
     if(pending_) Finish();
     const bool measured=anchored_ && !partial_ && f.time-start_>5;
-    TimedLap row{lap,measured?f.time-start_:-1,!dirty_ && !caution_ && !interrupted_,dirty_,caution_,stint_,interrupted_};
+    TimedLap row{lap,measured?f.time-start_:-1,!dirty_ && !caution_ && !interrupted_ && !invalid_,dirty_,caution_,stint_,interrupted_,invalid_};
     const int n=static_cast<int>(starts_.size()); const double none=std::numeric_limits<double>::quiet_NaN();
     if(n>1) {
         // When the car passed each boundary: the line it started from, the splits, the line now.
@@ -1304,8 +1329,9 @@ std::vector<CarBehind> CarsBehind(const Session& s,const Frame& f,double thresho
         if(c.pct<0 || c.surface<0 || c.surface==1 || c.pit) continue;
         // Behind by lap position; then the time it needs to reach you, as in the Relative.
         double apart=own.pct-c.pct; apart-=std::floor(apart); if(apart<=0 || apart>.5) continue;
-        const double gap=ReachGap(passes,*me,own,d,c,lap);
-        if(gap<=threshold) cars.push_back({d.index,gap});
+        Row source;
+        const double gap=ReachGap(passes,*me,own,d,c,lap,&source);
+        if(gap<=threshold) cars.push_back({d.index,gap,source.ApproximateGap()});
     }
     std::sort(cars.begin(),cars.end(),[](const CarBehind& a,const CarBehind& b){ return a.gap<b.gap; });
     return cars;

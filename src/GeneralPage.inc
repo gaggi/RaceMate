@@ -3,7 +3,7 @@ class GeneralPage : public PageWindow {
 public:
     GeneralPage() : PageWindow(ui.heading,ui.text) {}
 private:
-    enum class Key { None, Theme, DefaultFont, Licenses, StartWithWindows, StartMinimized, TitleBar, FuelBasis, ManualBurn, FuelReserve, FuelReserveAmount, OpponentFuel, PitLane, PitService, Hotkey, CheckUpdates, Version, SnapToGrid, GridSize, SnapToOverlays };
+    enum class Key { None, Theme, DefaultFont, Licenses, StartWithWindows, StartMinimized, TitleBar, MarkEstimates, FuelBasis, ManualBurn, FuelReserve, FuelReserveAmount, OpponentFuel, PitLane, PitService, Hotkey, CheckUpdates, Version, SnapToGrid, AlternateRows, RowContrast, GridSize, SnapToOverlays };
     static constexpr int ListId=100, HotkeyId=200, LaneEditId=202, TiresEditId=203, RateEditId=204;
     static constexpr int LaneRow=10, ServiceRow=11;
     // Below 5 Hz short offtracks and pit timing get lost.
@@ -71,6 +71,12 @@ private:
         toggle(Key::StartMinimized,L"Start minimized",L"In the tray; overlays work as usual",app.startMinimized);
         header(L"Overlays");
         toggle(Key::TitleBar,L"Headers on all overlays",L"Switches the title bar of every overlay at once; each overlay's page can still change its own",app.showTitleBar);
+        toggle(Key::MarkEstimates,L"Mark estimates on all overlays",L"Show ≈ on estimated times, gaps and forecasts",app.markEstimates);
+        toggle(Key::AlternateRows,L"Alternating rows",L"Every other row lighter and your own a stronger blue, in Relative, Standings and Lap Times",app.alternateRows);
+        {
+            RowList::Row contrast; contrast.title=L"Contrast of alternating rows"; contrast.detail=L"How much lighter every other row is; 100 % is the usual"; contrast.muted=!app.alternateRows;
+            contrast.slider=app.rowContrast; contrast.sliderMin=RowContrastMin; contrast.sliderMax=RowContrastMax; contrast.sliderStep=10; contrast.sliderUnit=L" %"; push(std::move(contrast),Key::RowContrast);
+        }
         toggle(Key::SnapToGrid,L"Snap to grid while moving",L"Hold Alt to place freely",app.snapToGrid);
         {
             RowList::Row grid; grid.title=L"Grid size"; grid.detail=L"Pixels between grid lines"; grid.muted=!app.snapToGrid;
@@ -125,10 +131,10 @@ private:
         }
         header(L"Shortcuts  \u00B7  work in every program, iRacing too");
         // Click the shortcut, then press the new one; the reset arrow appears where it differs from the default.
-        const wchar_t* names[]={L"Move overlays",L"Hide all overlays",L"Open settings",L"Previous event in Race Control",L"Next event in Race Control",L"Pause OBS output",L"Set refuel in iRacing"};
+        const wchar_t* names[]={L"Move overlays",L"Hide all overlays",L"Open settings",L"Previous event in Race Control",L"Next event in Race Control",L"Pause OBS output",L"Set refuel in iRacing",L"Bookmark in Race Control"};
         const wchar_t* details[]={L"Drag the overlays with the mouse; press it again when done.",L"Hides every overlay on your screen, and shows them again; OBS keeps its output.",
             L"Brings this window to the front.",L"Replays the event before the selected one; opens Race Control if it is closed.",L"Replays the event after the selected one.",L"Stops sending to OBS, and starts again; your screen is unchanged.",
-            L"Enters the Fuel Calculator's refuel in the pit menu, rounded up to whole litres."};
+            L"Enters the Fuel Calculator's refuel in the pit menu, rounded up to whole litres.",L"Mark the current car and time for replay in Race Control."};
         static_assert(std::size(names)==HotkeyCount && std::size(details)==HotkeyCount);
         for(int i=0;i<HotkeyCount;++i) {
             RowList::Row row; row.title=names[i]; row.detail=details[i];
@@ -243,6 +249,14 @@ private:
         case Key::PitLane: if(code==RowList::kIconButton || code==RowList::kActivated) Expand(LaneRow); break;
         case Key::PitService: if(code==RowList::kIconButton || code==RowList::kActivated) Expand(ServiceRow); break;
         case Key::CheckUpdates: if(code==RowList::kToggled) { SetCheckUpdates(on); Refresh(); } break;
+        case Key::MarkEstimates:
+            if(code==RowList::kToggled) {
+                app.markEstimates=on;
+                SettingChanged(); Refresh(); UpdateRaceControl(true);
+            }
+            break;
+        case Key::AlternateRows: if(code==RowList::kToggled) { app.alternateRows=on; SettingChanged(); Refresh(); } break;
+        case Key::RowContrast: if(code==RowList::kSlider) { app.rowContrast=list_.Rows()[row].slider; SettingChanged(); } break;
         case Key::SnapToGrid: if(code==RowList::kToggled) { app.snapToGrid=on; Save(); Refresh(); } break;
         case Key::GridSize: if(code==RowList::kSlider) { app.gridSize=list_.Rows()[row].slider; Save(); } break;
         case Key::SnapToOverlays: if(code==RowList::kToggled) { app.snapToOverlays=on; Save(); Refresh(); } break;

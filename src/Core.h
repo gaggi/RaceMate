@@ -108,6 +108,7 @@ constexpr int MinSpinPct=2, NormalSpinPct=6, MaxSpinPct=15;
 constexpr int SpinLevels=MaxSpinPct-MinSpinPct+1;
 struct DrivingIndicators {
     IndicatorLamp abs;
+    unsigned learnedGears=0;
     // Independent pulse histories let different layouts use the same live sample.
     std::array<IndicatorLamp,SpinLevels> slip{};
     const IndicatorLamp& Slip(int percent=NormalSpinPct) const {
@@ -142,6 +143,7 @@ struct Frame {
     std::array<double, 5> deltas = { std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(),
         std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN() };
     // The pit menu: PitSvFlags, PitSvFuel (litres to add) and PitRepairLeft (mandatory repair seconds).
+    bool pitMenuKnown = false;
     unsigned pitSvFlags = 0; double pitSvFuel = 0, pitRepair = 0;
     double brake = -1; // Brake pedal, 0 to 1; -1 when not reported.
     DrivingIndicators indicators;
@@ -242,7 +244,7 @@ SideTraffic SideTrafficOf(const Session& s, const Frame& f);
 // shows it: behind by lap position, then the time each needs to reach you on its last clean lap (passes); before
 // it has one, as the Relative falls back. fasterOnly keeps cars of a faster class: its estimated lap (CarClassEstLapTime) at least 2 %
 // quicker than yours. Cars in the pits are left out, as are all while you are in them.
-struct CarBehind { int index = -1; double gap = 0; };
+struct CarBehind { int index = -1; double gap = 0; bool rough=false; };
 class PassingTimes;
 std::vector<CarBehind> CarsBehind(const Session& s, const Frame& f, double threshold, bool fasterOnly, const PassingTimes* passes = nullptr);
 struct RadarCar { int index = -1; double metres = 0; int lane = 0; double offset = 0; };
@@ -343,6 +345,8 @@ struct Row {
     // Relative and Traffic: where the seconds came from, and the car behind's pace against its profile.
     enum class GapSource { None, Own, Class, Stored, Measured, Capped, Estimate } gapSource = GapSource::None;
     double gapPace = 1; bool gapPaceLimited = false;
+    GapSource intervalSource=GapSource::None;
+    bool ApproximateGap() const { return gapPaceLimited || gapSource==GapSource::Estimate || gapSource==GapSource::Capped; }
 };
 // -MaxCars denotes unavailable (missing grid or non-race session).
 int PositionsGained(const Session&, const Row&, bool ownClass);
@@ -434,7 +438,7 @@ enum LapReference { ReferenceOwnBest, ReferenceClassBest, ReferenceBestLap, Refe
     ReferenceSessionOptimal, ReferenceSessionLast, ReferenceCount };
 constexpr int FirstDeltaReference = ReferenceBestLap; // Frame::deltas[r - FirstDeltaReference].
 struct TimedLap {
-    int lap = -1; double time = -1; bool counted = false, pit = false, caution = false; int stint = 0; bool interrupted = false;
+    int lap = -1; double time = -1; bool counted = false, pit = false, caution = false; int stint = 0; bool interrupted = false, invalid = false;
     // Each SDK sector's time, -1 where not seen whole; empty on a track without sectors.
     std::vector<double> sectors;
     // Against each reference, seconds; below zero faster. NaN where unknown.
@@ -480,6 +484,7 @@ private:
     };
     std::vector<Checkpoint> history_;
     std::string key_; int session_ = -1, player_ = -1, lap_ = -1, stint_ = 0;
+    bool invalid_=false; int incidents_=-1;
     bool pending_ = false;
     TimedLap untimed_; // A partial lap stays hidden until the SDK supplies a time.
     bool anchored_ = false, partial_ = false, dirty_ = false, caution_ = false, interrupted_ = false, inPit_ = false;
@@ -511,6 +516,8 @@ private:
     int session_ = -1, player_ = -1, lap_ = -1, samples_ = 0, used_ = 0, cursor_ = 0;
     bool anchored_ = false, dirty_ = false, partial_ = false, caution_ = false;
     std::array<FuelLap, 10> history_{}; int historyCount_ = 0, historyCursor_ = 0;
+    bool continuous_=false;
+    double lastFrame_=-1;
     double fuel_ = 0, previousFuel_ = 0, time_ = -1, last_ = 0;
     double preStartTime_ = -1;
     int stintStartLap_ = -1;
@@ -585,13 +592,15 @@ private:
 // The next stop as set in the pit menu: litres to add (what fits), tires changed, mandatory repair seconds.
 struct PitService { double fuel=0; int tires=0; double repair=0; };
 PitService PlannedService(const Session&, const Frame&);
-// iRacing's car rule sets (2026 Season 4 notes): by default tires and repairs follow the fueling; IMSA rules do it all at once.
+// Service rules apply to the supported player car, even in a mixed hosted session.
 bool SimultaneousService(const Session&);
 // The four-tire time iRacing's release notes give for the car's class and rule set; -1 for classes they do not list.
 double DefaultTireChange(const Session&, const Driver&);
 // Seconds standing in the box, -1 when a needed time is unknown. tireChange is for four tires; two wheel guns change
 // any pair at once, so one or three tires take as long as two or four.
 double ServiceTime(const PitService&, double fuelRate, double tireChange, bool simultaneous);
+// Additional whole litres that fit within the scheduled tire service.
+int SpareServiceLitres(const Session&,const Frame&,double rate,double tireChange);
 struct PitRejoin {
     bool valid = false;
     double loss = -1, pct = -1;            // Total seconds lost and the lap fraction where the own car rejoins.

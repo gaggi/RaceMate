@@ -2,8 +2,8 @@ class TrackMapPage : public PageWindow {
 public:
     explicit TrackMapPage(Overlay& overlay) : PageWindow(ui.heading,ui.text), o_(overlay) {}
 private:
-    enum Key { Info, WindowKey, LayoutKey, WhiteTrackKey, SurroundingsKey, AllConfigsKey, NorthUpKey, Numbers, OwnClass, Pit, PitExitKey, Details, Rounded, Header, Footer, Retry, NorthKey, StartKey, Cache, Background, PitLane, StartFinish, CornerNumbers, CornerNames, LabelSize, LabelContrast, SectorsKey, SectorPartsKey, SectorMarksKey, SectorLabelsKey, DirectionKey };
-    static constexpr int ListId=100, SlotEditId=230;
+    enum Key { Info, WindowKey, LayoutKey, WhiteTrackKey, SurroundingsKey, AllConfigsKey, NorthUpKey, Numbers, ReduceLabels, OwnClass, Pit, PitExitKey, Details, Rounded, Header, Footer, Retry, NorthKey, StartKey, Cache, Background, PitLane, StartFinish, CornerNumbers, CornerNames, LabelSize, LabelContrast, SectorsKey, SectorPartsKey, SectorMarksKey, SectorLabelsKey, DirectionKey };
+    static constexpr int ListId=100;
     void OnCreate() override { list_.Create(Instance(),Handle(),ListId,HeadingFont(),TextFont()); editors_.Attach(list_,Instance(),TextFont()); Refresh(); }
     void OnSize(int width,int height) override { Place(list_.Handle(),0,0,width,height); }
     void Refresh() {
@@ -38,6 +38,7 @@ private:
             row.detail=std::wstring(texts[o_.map.markerText])+L"  \u00B7  off for smaller dots. Cars use their class color; the car you drive or watch is yellow with a white ring.";
             push(std::move(row),Numbers);
         }
+        toggle(L"Reduce overlapping labels",L"Keep nearby class rivals above the pack and shrink crowded markers to dots.",o_.map.reduceLabels,ReduceLabels);
         toggle(L"My class only",L"Uses the class of your car, or the car you are watching.",o_.map.ownClass,OwnClass);
         toggle(L"Cars in the pits",L"Hollow markers; on the drawn pit lane beside their lap position when Pit lane is on, else on the circuit.",o_.map.pit,Pit);
         toggle(L"Pit exit",L"A blue PIT ring where you would rejoin if you boxed now. Times under Settings, Pit stop estimate.",o_.map.pitExit,PitExitKey);
@@ -60,12 +61,12 @@ private:
         size.slider=o_.map.labelScale; size.sliderMin=75; size.sliderMax=200; size.sliderStep=25; size.sliderUnit=L" %"; push(std::move(size),LabelSize);
         heading(L"Header and footer");
         for(Key key:{Header,Footer}) {
-            RowList::Row row=BandRow(o_,key==Footer); row.iconButtons={expanded_==key?Glyph::Collapse:Glyph::Expand}; row.expandHeight=expanded_==key?BandEditorHeight:0;
+            RowList::Row row=BandRow(o_,key==Footer); row.iconButtons={expanded_==key?Glyph::Collapse:Glyph::Expand}; row.expandHeight=expanded_==key?BandEditorHeight(o_,key==Footer):0;
             row.muted=MapOnly(o_); row.toggleEnabled=!MapOnly(o_);
             push(std::move(row),key);
         }
         heading(L"Map data");
-        RowList::Row status; status.title=L"Track detection"; status.detail=L"Exact iRacing TrackID plus internal TrackName. Unknown layouts are left empty. Preview uses Lime Rock GP with sample cars."; push(std::move(status),Info);
+        RowList::Row status; status.title=L"Track detection"; status.detail=L"Automatic lookup using TrackID and TrackName. Preview uses Lime Rock GP with sample cars."; push(std::move(status),Info);
         RowList::Row retry; retry.title=L"Retry loading this map"; retry.detail=L"Uses valid cached geometry. Retries missing corner labels immediately; otherwise failed label requests wait six hours."; retry.button=L"Retry"; push(std::move(retry),Retry);
         {
             // Where north lies: iRacing's TrackNorthOffset, checked by your car in the pit box the first time on a track.
@@ -104,15 +105,18 @@ private:
         for(size_t i=0;i<keys_.size();++i) if(keys_[i]==expanded_ && (expanded_!=WindowKey || items_[i]==WindowName)) {
             syncing_=true; editors_.Begin(static_cast<int>(i));
             if(expanded_==WindowKey) WindowNameEditor(editors_,o_);
-            else BandEditors(editors_,o_,expanded_==Footer,SlotEditId);
+            else BandEditors(editors_,o_,expanded_==Footer);
             syncing_=false; editors_.Position(); return;
         }
     }
-    bool OnCommand(int id,int code,HWND) override {
+    bool OnCommand(int id,int code,HWND control) override {
         if(id==PageRefreshId) { Refresh(); BuildEditors(); return true; }
         if(id==WindowNameEditId) { if(!syncing_ && WindowNameCommand(o_,editors_,code)) Refresh(); return true; }
-        if(id>=SlotEditId && id<SlotEditId+SlotCount) {
-            if(!syncing_ && code==CBN_SELCHANGE) { ApplyBandEditor(editors_,o_,expanded_==Footer,id,SlotEditId); SettingChanged(); Refresh(); }
+        if(IsBandId(id)) {
+            if(syncing_) return true;
+            int focus=0; const auto change=BandCommand(editors_,o_,expanded_==Footer,id,code,reinterpret_cast<LPARAM>(control),Handle(),focus);
+            if(change!=BandChange::None) { SettingChanged(); Refresh(); }
+            if(change==BandChange::Layout) { BuildEditors(); if(const HWND next=editors_.Get(focus)) SetFocus(next); }
             return true;
         }
         if(id!=ListId) return false;
@@ -137,6 +141,7 @@ private:
         }
         if(code==RowList::kToggled) {
             if(key==Numbers) o_.map.numbers=on;
+            if(key==ReduceLabels) o_.map.reduceLabels=on;
             if(key==OwnClass) o_.map.ownClass=on;
             if(key==Pit) o_.map.pit=on;
             if(key==PitExitKey) o_.map.pitExit=on;

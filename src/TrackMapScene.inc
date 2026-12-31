@@ -23,6 +23,13 @@
                 };
                 const int reference=ReferenceCar(app.frame);
                 const auto own=std::find_if(app.session.drivers.begin(),app.session.drivers.end(),[&](const Driver& d){return d.index==reference;});
+                const bool reduce=o.map.numbers && o.map.reduceLabels;
+                auto rival=[&](const Driver& d) {
+                    if(!reduce || own==app.session.drivers.end() || own->classId!=d.classId) return false;
+                    const int a=app.frame.cars[reference].classPosition,b=app.frame.cars[d.index].classPosition;
+                    return a>0 && b>0 && std::abs(a-b)==1;
+                };
+                std::vector<POINT> labels;
                 // A marker, or the number on it.
                 auto drawCar=[&](const Driver& d,bool highlight) {
                     if(d.index<0 || d.index>=MaxCars || d.paceCar || d.spectator) return;
@@ -38,7 +45,13 @@
                     // Car number, or the position in class or overall; an unknown position leaves the marker empty.
                     const int standing=o.map.markerText==1?car.classPosition:car.position;
                     auto text=!o.map.numbers?std::wstring():(o.map.markerText==0?Wide(d.number):(standing>0?std::to_wstring(standing):std::wstring()));
-                    const int radius=o.map.numbers?std::max(px(11),(measure(text,SmallBold)+px(7))/2):px(6), stroke=std::max(1,px(highlight?2:1));
+                    const int spacing=px(24);
+                    const bool crowded=reduce && !highlight && !rival(d) && std::any_of(labels.begin(),labels.end(),[&](POINT other) {
+                        return std::abs(x-other.x)<spacing && std::abs(y-other.y)<spacing;
+                    });
+                    if(crowded) text.clear();
+                    else if(reduce) labels.push_back(p);
+                    const int radius=crowded?px(4):o.map.numbers?std::max(px(11),(measure(text,SmallBold)+px(7))/2):px(6), stroke=std::max(1,px(highlight?2:1));
                     const COLORREF color=highlight?Ink::Yellow:ColorOf(d.classColor);
                     const RECT bounds{x-radius,y-radius-titleOffset,x+radius+1,y+radius+1-titleOffset};
                     if(highlight) {
@@ -54,8 +67,8 @@
                 auto drawGhost=[&](bool number) {
                     if(!o.map.pitExit || !rejoin.valid) return;
                     const auto p=place(rejoin.pct);
-                    const int x=p.x, y=p.y, radius=px(11);
-                    if(number) { out.push_back({DrawCommand::MapLabel,SmallBold,DT_CENTER,{x-radius-px(4),y-radius-titleOffset,x+radius+px(5),y+radius+1-titleOffset},Ink::Accent,{},L"PIT"}); return; }
+                    const int x=p.x, y=p.y, radius=px(app.markEstimates?15:11);
+                    if(number) { out.push_back({DrawCommand::MapLabel,SmallBold,DT_CENTER,{x-radius-px(4),y-radius-titleOffset,x+radius+px(5),y+radius+1-titleOffset},Ink::Accent,{},EstimateMark()+L"PIT"}); return; }
                     out.push_back({DrawCommand::MapCar,Regular,0,{x-radius,y-radius-titleOffset,x+radius+1,y+radius+1-titleOffset},Ink::Accent,{static_cast<float>(std::max(1,px(2))),1}});
                 };
                 // Each car whole, marker and number together, from the back of the race to the front: the leader
@@ -64,7 +77,8 @@
                 for(const auto& d:app.session.drivers) if(d.index!=reference && d.index>=0 && d.index<MaxCars) stack.push_back(&d);
                 auto rank=[](const Driver* d){ const int p=app.frame.cars[d->index].position; return p>0?p:MaxCars+1; };
                 std::stable_sort(stack.begin(),stack.end(),[&](const Driver* a,const Driver* b){ return rank(a)>rank(b); });
-                for(const auto* d:stack) drawCar(*d,false);
+                for(const auto* d:stack) if(!rival(*d)) drawCar(*d,false);
+                if(reduce) for(const auto* d:stack) if(rival(*d)) drawCar(*d,false);
                 drawGhost(false); drawGhost(true);
                 if(own!=app.session.drivers.end()) drawCar(*own,true);
             }

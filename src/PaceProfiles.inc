@@ -6,9 +6,10 @@ struct PaceStore {
     std::string key;           // Session and layout the references were loaded for.
     std::map<int,double> laps; // Class ID: lap time on disk (or loaded).
     ULONGLONG checked=0;
+    std::vector<int> attempted;
 } paceStore;
 std::filesystem::path PaceProfileFile(const Session& s,int classId) {
-    return std::filesystem::path(app.config).parent_path()/L"pace"/L"v1"/(std::to_wstring(s.trackId)+L"-"+std::to_wstring(classId)+L".txt");
+    return std::filesystem::path(app.config).parent_path()/L"pace"/L"v1"/(std::to_wstring(s.trackId)+L"-"+std::to_wstring(classId)+(app.frame.trackWetness>=3?L"-wet.txt":L".txt"));
 }
 std::vector<int> SessionClasses(const Session& s) {
     std::vector<int> classes;
@@ -36,23 +37,26 @@ bool ReadPaceFile(const std::filesystem::path& file,const Session& s,int points,
     std::string format,layout; std::getline(in,format); std::getline(in,layout);
     int track=-1,count=0,wetness=-1; double metres=0; long long saved=0; std::string car;
     in>>track>>metres>>count>>lap>>wetness>>saved; std::getline(in,car); // The car to the end of the line: car paths may hold spaces.
-    if(!in || format!=PaceFormat || layout!=s.trackName+" / "+s.trackConfig || track!=s.trackId || std::abs(metres-s.trackMeters)>s.trackMeters*.005 || count!=points) return false;
+    if(!in || (wetness>=3)!=(app.frame.trackWetness>=3) || format!=PaceFormat || layout!=s.trackName+" / "+s.trackConfig || track!=s.trackId || std::abs(metres-s.trackMeters)>s.trackMeters*.005 || count!=points) return false;
     times.assign(count,0); for(auto& t:times) in>>t;
     return static_cast<bool>(in);
 }
 void LoadPaceProfiles(const Session& s) {
     const int points=app.passing.Points();
     if(app.diagnostics || s.trackId<0 || !(s.trackMeters>0) || !points) return;
-    const std::string key=app.passing.SessionKey()+"|"+std::to_string(s.trackId);
-    if(key==paceStore.key) return;
-    paceStore=PaceStore{key};
-    for(int classId:SessionClasses(s)) {
+    const auto key=std::to_string(app.passing.Generation())+"|"+std::to_string(s.trackId);
+    if(key!=paceStore.key) paceStore=PaceStore{key};
+    for(const auto& d:s.drivers) {
+        const int classId=d.classId;
+        auto& seen=paceStore.attempted;
+        if(d.paceCar || d.spectator || std::find(seen.begin(),seen.end(),classId)!=seen.end()) continue;
+        seen.push_back(classId);
         double lap=0; std::vector<double> times;
         if(ReadPaceFile(PaceProfileFile(s,classId),s,points,lap,times) && app.passing.AddReference(classId,lap,std::move(times))) paceStore.laps[classId]=lap;
     }
 }
 void SavePaceProfiles(const Session& s) {
-    if(app.diagnostics || s.trackId<0 || paceStore.key.empty()) return;
+    if(app.diagnostics || View(app.frame)==ViewMode::Replay || s.trackId<0 || paceStore.key.empty()) return;
     const ULONGLONG now=GetTickCount64(); if(now-paceStore.checked<5000) return; paceStore.checked=now;
     for(int classId:SessionClasses(s)) {
         double lap=0; std::vector<double> times;

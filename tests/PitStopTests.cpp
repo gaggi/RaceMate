@@ -110,7 +110,18 @@ void PitStopTests() {
         Session rules=s; Driver gt3; gt3.className="GT3 Class"; Driver gt4; gt4.className="GT4"; Driver other; other.className="Mazda MX-5 Cup";
         rules.ruleSet="None"; Require(!SimultaneousService(rules) && DefaultTireChange(rules,gt3)==20 && DefaultTireChange(rules,gt4)==35 && DefaultTireChange(rules,other)<0,"default rules");
         rules.ruleSet="IMSA"; Require(SimultaneousService(rules),"IMSA rules service at once");
-        rules.ruleSet="DTM"; Require(!SimultaneousService(rules) && DefaultTireChange(rules,gt3)==7,"DTM tire change");
+        rules.player=gt3.index=0; rules.drivers={gt3}; rules.fuelCapacity=100;
+        rules.ruleSet="DTM"; Require(SimultaneousService(rules) && DefaultTireChange(rules,gt3)==7,"DTM tire change");
+        gt3.carName="Ferrari 488 GT3 Evo 2020";
+        Require(DefaultTireChange(rules,gt3)==7.5,"DTM legacy Ferrari tire change");
+        rules.drivers[0]=gt4; rules.drivers[0].index=0;
+        Require(!SimultaneousService(rules),"GT4 does not use DTM service");
+        rules.ruleSet="NEC"; Require(SimultaneousService(rules),"NEC GT4 parallel service");
+        Frame plan; plan.fuelKnown=true; plan.fuel=10; plan.pitSvFuel=48;
+        plan.pitSvFlags=PitServiceFlag::Fuel|PitServiceFlag::LeftFront|PitServiceFlag::RightFront|PitServiceFlag::LeftRear|PitServiceFlag::RightRear;
+        Require(SpareServiceLitres(rules,plan,3,20)==12,"12 L inside tire time");
+        plan.fuel=48; Require(SpareServiceLitres(rules,plan,3,20)==4,"tank capacity limits extra fuel");
+        plan.pitRepair=3; Require(!SpareServiceLitres(rules,plan,3,20),"no extra suggestion during repairs");
         Require(ParseSession("WeekendInfo:\n TrackDisplayName: Spa\n DCRuleSet: IMSA\n",0).ruleSet=="IMSA","rule set read from the session");
     }
     {

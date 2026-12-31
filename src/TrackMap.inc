@@ -3,7 +3,7 @@ struct TrackMapState {
     BackgroundTask<trackmap::Loaded> task;
     BackgroundTask<trackmap::StartFit> calibration;
     trackmap::Geometry geometry;
-    std::string identity;
+    std::string identity, track;
     std::wstring message=L"Waiting for iRacing";
     int id=-1;
     unsigned revision=0;
@@ -130,7 +130,7 @@ int MapNorthTurn() { return north.settled>=0?north.settled:NorthTurnFromOffset(a
 // Your car in its pit stall stands along the pit lane: its YawNorth against the drawn pit lane beside the stall
 // (the track there, without a pit drawing) settles north. Once settled, nothing more is measured on this track.
 void UpdateNorth() {
-    const std::string track=app.preview?std::string():trackmap::TrackFolder(app.session.trackId);
+    const std::string track=app.preview || !trackMap.ready?std::string():trackMap.track;
     if(track!=north.track) {
         north={}; north.track=track;
         if(!track.empty()) { std::error_code error; std::filesystem::create_directories(TrackMapCache(),error); north.settled=static_cast<int>(GetPrivateProfileIntW(L"North",Wide(track).c_str(),-1,MeasuredFile().c_str())); }
@@ -184,8 +184,8 @@ void UpdateTrackMap() {
         trackMap.task.Cancel();
         if(!sameLayout) { trackMap.geometry={}; trackMap.ready=false; trackMap.cached=false; ++trackMap.revision; }
         trackMap.identity=identity; trackMap.id=id; trackMap.preview=app.preview;
-        const auto* source=trackmap::FindSource(id,name);
-        if(!source) trackMap.message=trackmap::FindSource(id)?L"Track ID and layout name disagree":L"No official SVG indexed for this layout";
+        const auto source=trackmap::FindSource(id,name);
+        if(!source) trackMap.message=L"Waiting for a valid TrackID and TrackName";
         else if(!sameLayout || (labels && trackMap.geometry.labels.empty())) {
             trackMap.message=L"Loading official SVGs ...";
             const auto cache=TrackMapCache(); const auto input=*source;
@@ -199,7 +199,7 @@ void UpdateTrackMap() {
         trackMap.calibration.Cancel();
         ++trackMap.revision;
         if(result && result->map) {
-            trackMap.geometry=std::move(result->map.geometry); trackMap.ready=true; trackMap.cached=result->cached; drawnDirection=trackMap.geometry.direction;
+            trackMap.track=std::move(result->track); trackMap.geometry=std::move(result->map.geometry); trackMap.ready=true; trackMap.cached=result->cached; drawnDirection=trackMap.geometry.direction;
             trackMap.message=trackMap.geometry.direction?L"SVG distance projection":L"Direction unresolved; car positions hidden";
         } else trackMap.message=result?Wide(result->map.error):L"SVG loader failed; retry in settings";
     }

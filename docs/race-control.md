@@ -4,9 +4,10 @@
 
 Race Control is a separate resizable window with an event feed on the left and full standings on the right. Open it from the **Race Control** page or the tray menu. The global previous/next-event shortcuts also open it when necessary.
 
-![Race Control window with event filters, standings, camera selection and replay controls](images/race-control.png)
-
-*Preview uses fictional events. Camera and replay actions are simulated while Preview is active.*
+<p align="center">
+  <img src="images/race-control.png" alt="Race Control window with event filters, standings, camera selection and replay controls" width="820"><br>
+  <sub>Preview uses fictional events. Camera and replay actions are simulated while Preview is active.</sub>
+</p>
 
 ## Recorded events
 
@@ -16,18 +17,28 @@ RaceMate retains up to **2,000 events for the current session**. It records what
 | --- | --- |
 | Offtrack | Observed transition off the track |
 | Incident | Increased reported incident points, or a newly observed black/disqualification flag |
-| Crash? | A new repair flag or sudden off-track speed loss suggesting a possible crash |
+| Crash | A new repair flag or sudden off-track speed loss suggesting a possible crash |
 | Pit entry | Observed entry into the pit lane |
 | Pit stop | A completed observed pit visit, including lane time and estimated stationary time where available |
-| Pass? | An estimated same-class overtake from a sustained observed order change |
+| Pass | An estimated same-class overtake from a sustained observed order change |
+| Bookmark | A moment you marked manually for the current car |
 
-Crash and pass labels are estimates. A pit visit does not prove that fuel or tires were serviced. Events lost while RaceMate was not connected cannot be reconstructed from the feed.
+**Crash** and **Pass** are inferred events. Enable [Mark estimates on all overlays](layouts-and-settings.md#estimate-marker) to append `≈` to their labels. A pit visit does not prove that fuel or tires were serviced. Events lost while RaceMate was not connected cannot be reconstructed from the feed.
 
 During historical replay, car movement reflects recorded footage. RaceMate therefore avoids counting that movement as new live events. Incident-point changes from live session information can still be recorded, using live session time.
 
+## Bookmarks
+
+1. **Mark it.** Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> while driving or spectating live. The Race Control window can stay closed. For a wheel button, open **Settings → Shortcuts → Bookmark in Race Control** and press the button.
+2. **Find it.** Once out of the car, choose **Bookmarks** above the event list. Each entry has the car, time, lap and distance from the start line where available.
+3. **Replay it.** Select **5 s** or **10 s** under **Replay from** and double-click the entry.
+
+> [!NOTE]
+> Bookmarks live in memory and are cleared when the session changes. The replay buffer limits apply as for other events. You cannot set bookmarks while watching a replay.
+
 ## Find the events you need
 
-Use **All**, **Incidents**, **Pit** or **Passes** to filter by category. The car filter can be applied in two ways:
+Use **All**, **Incidents**, **Pit**, **Passes** or **Bookmarks** to filter by category. The car filter can be applied in two ways:
 
 - Select an event, then choose **Only this car** above the event list.
 - Select a driver in standings, then choose **Events of this car**, or press **F**.
@@ -50,7 +61,7 @@ Camera and replay controls operate **when you are out of the car**.
 
 A replay jump waits for iRacing to reach the requested time before switching camera and playing. If it cannot reach it within **12 seconds**, playback continues from the available position and the interface explains that the footage may be older than the replay buffer retains.
 
-**Previous/Next always step in time order**, regardless of the current table sort. The global shortcuts are Ctrl + Alt + Shift + Left/Right by default and can be changed under Settings.
+**Previous/Next always step in time order**, regardless of the current table sort. The global shortcuts are <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>←</kbd> / <kbd>→</kbd> by default and can be changed under Settings.
 
 ## Standings and optional information
 
@@ -70,9 +81,11 @@ On the **Race Control** settings page, choose fields under **Standings columns**
 | Fuel | Opponent Fuel to finish with shared END/SAVE semantics |
 | Event table | Timestamp, type, car, driver, details and optional event lap |
 
-Fuel to finish, laps since stop, stint time, pit stops, iRating change, car brand and team name were added as optional fields and start disabled. Stint time runs from an observed race start or pit exit and is unavailable in the pits, replay or after a telemetry gap. Missing values generally show a dash; missing opponent fuel is blank.
+Fuel to finish, laps since stop, stint time, pit stops, iRating change, car brand and team name start disabled. Stint time runs from an observed race start or pit exit and is unavailable in the pits, replay or after a telemetry gap. Missing values generally show a dash; missing opponent fuel is blank.
 
-![Race Control with optional stint, fuel and driver information enabled](images/race-control-fields.png)
+<p align="center">
+  <img src="images/race-control-fields.png" alt="Race Control with optional stint, fuel and driver information enabled" width="820">
+</p>
 
 Under **Race information above the tables**, enable **Leader projected race distance** and/or **Time left at leader's final lap**. The extra information row takes space only when a value is enabled. These are the same [forecasts](fuel-and-pit-strategy.md#finish-forecasts) used by overlays and also work in Preview.
 
@@ -90,3 +103,7 @@ Optional fuel and iRating calculations share cached results with overlays and ar
 | Home with divider focused | Restore the original split |
 
 The ratio is saved across restarts. **Keep on top** keeps Race Control above the simulator in borderless windowed mode. Exclusive fullscreen prevents normal Windows windows from appearing above the simulator.
+
+---
+
+← [Sector timing](sector-timing.md) · [All guides](README.md) · [Troubleshooting](troubleshooting.md) →
